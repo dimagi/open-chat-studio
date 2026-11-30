@@ -151,23 +151,17 @@ def _experiment_chip_label(experiment) -> str:
     return f"{experiment.name} {experiment.get_version_name()} [published]"
 
 
-def _document_source_chips(service_config) -> list[Chip]:
-    """Chips for the collections whose document sources still use ``service_config``.
+def _document_source_chips(related_objects) -> list[Chip]:
+    """One chip per working collection whose document sources reference the provider.
 
-    ``DocumentSource.auth_provider`` is ``on_delete=PROTECT``, so *every* referencing row
-    blocks deletion — including versions and archived sources, which the default manager
-    and ``matches_blocking_deletion_condition`` would otherwise skip. One chip per working
-    collection.
+    ``DocumentSource.auth_provider`` is ``on_delete=PROTECT``, so every referencing row —
+    versions included — blocks deletion; ``matches_blocking_deletion_condition`` is not
+    applied here.
     """
-    if not isinstance(service_config, AuthProvider):
-        return []
-    sources = (
-        DocumentSource.objects.get_all()
-        .filter(auth_provider=service_config)
-        .select_related("collection", "collection__working_version")
-    )
     chips = {}
-    for source in sources:
+    for source in related_objects:
+        if not isinstance(source, DocumentSource):
+            continue
         collection = source.collection.working_version or source.collection
         if collection.id not in chips:
             chips[collection.id] = Chip(label=f"{collection.name}: {source}", url=collection.get_absolute_url())
@@ -187,10 +181,6 @@ def delete_service_provider(request, team_slug: str, provider_type: str, pk: int
         and request.team.moderation_provider_id == service_config.id
     ):
         return render_referenced_objects_modal("service provider", team_settings=[_("Message moderation")])
-    document_source_chips = _document_source_chips(service_config)
-    if document_source_chips:
-        return render_referenced_objects_modal("service provider", document_sources=document_source_chips)
-
     related_objects = get_related_objects(service_config)
 
     if related_objects:
@@ -208,6 +198,7 @@ def delete_service_provider(request, team_slug: str, provider_type: str, pk: int
                 for evaluator in filtered_objects
                 if isinstance(evaluator, Evaluator)
             ],
+            "document_sources": _document_source_chips(related_objects),
         }
         if any(chips_by_kind.values()):
             return render_referenced_objects_modal("service provider", **chips_by_kind)

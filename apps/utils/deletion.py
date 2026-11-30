@@ -289,8 +289,14 @@ def _get_related_objects_querysets(instance) -> Generator[Any | None, Any]:
     """
     for related in get_candidate_relations_to_delete(instance._meta):
         related_objects = getattr(instance, related.get_accessor_name(), None)
-        if related_objects is not None:
-            yield related_objects
+        if related_objects is None:
+            continue
+        if related.on_delete is models.PROTECT and callable(getattr(related_objects, "get_all", None)):
+            # A PROTECT reference blocks deletion whether or not the referencing row is
+            # archived, but the default versioned manager hides archived rows. Include them
+            # so callers see every row that would make ``delete()`` raise ProtectedError.
+            related_objects = related_objects.get_all()
+        yield related_objects
 
 
 def get_related_pipeline_nodes_queryset(instance, fk_field: str, m2m_field: str | None = None) -> models.QuerySet:
