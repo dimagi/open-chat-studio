@@ -29,6 +29,7 @@ from apps.utils.factories.experiment import SourceMaterialFactory
 from apps.utils.factories.files import FileFactory
 from apps.utils.factories.pipelines import NodeFactory, PipelineFactory
 from apps.utils.factories.service_provider_factories import (
+    EmbeddingProviderModelFactory,
     LlmProviderFactory,
     LlmProviderModelFactory,
 )
@@ -713,6 +714,9 @@ class TestPipelineVersionDetailsQueries:
 
     def _create_pipeline_with_llm_nodes(self, count):
         pipeline = PipelineFactory.create()
+        # Share the providers across collections: EmbeddingProviderModel is unique per (team, name, type)
+        llm_provider = LlmProviderFactory.create(team=pipeline.team)
+        embedding_model = EmbeddingProviderModelFactory.create(team=pipeline.team)
         for _ in range(count):
             NodeFactory.create(
                 type=LLMResponseWithPrompt.__name__,
@@ -720,7 +724,13 @@ class TestPipelineVersionDetailsQueries:
                 params={
                     "source_material_id": str(SourceMaterialFactory.create(team=pipeline.team).id),
                     "collection_index_ids": [
-                        CollectionFactory.create(team=pipeline.team, is_index=True).id for _ in range(2)
+                        CollectionFactory.create(
+                            team=pipeline.team,
+                            is_index=True,
+                            llm_provider=llm_provider,
+                            embedding_provider_model=embedding_model,
+                        ).id
+                        for _ in range(2)
                     ],
                 },
             )
