@@ -1,6 +1,7 @@
 import hashlib
 import json
 from datetime import timedelta
+from functools import cached_property
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Exists, OuterRef, Prefetch, Q
@@ -34,8 +35,6 @@ SYNC_SETTLE_WINDOW = timedelta(seconds=60)
 
 
 class SyncView(APIView):
-    # A comment, not a docstring: drf-spectacular reads a view docstring as the operation description.
-    # Shared auth and the page shape for the sync collections (ADR-0072).
     permission_classes = [*BASE_PERMISSION_CLASSES, CanViewSessions, TokenHasOAuthResourceScope]
     required_scopes = ["sessions"]
 
@@ -59,7 +58,7 @@ class SyncView(APIView):
         }
         reach = None
         if not token_reaches_all_data(self.request.auth):
-            reach = sorted(self.allowed_chatbots().values_list("id", flat=True))
+            reach = self.allowed_chatbot_ids
         selection = json.dumps([self.request.team.pk, filters, reach], sort_keys=True, default=str)
         return hashlib.sha256(selection.encode()).hexdigest()[:16]
 
@@ -67,16 +66,17 @@ class SyncView(APIView):
         sessions = ExperimentSession.objects.filter(team=self.request.team)
         if not token_reaches_all_data(self.request.auth):
             # The allowlist holds working versions, and a session may be bound to one of their versions.
-            allowed = self.allowed_chatbots().values("id")
+            allowed = self.allowed_chatbot_ids
             sessions = sessions.filter(Q(experiment_id__in=allowed) | Q(experiment__working_version_id__in=allowed))
         return sessions
 
     def reachable_messages(self):
         return ChatMessage.objects.filter(chat__experiment_session__in=self.reachable_sessions())
 
-    def allowed_chatbots(self):
+    @cached_property
+    def allowed_chatbot_ids(self) -> list[int]:
         """The token's allowlist, archived chatbots included: archiving one keeps its sessions readable."""
-        return self.request.auth.application.allowed_chatbots.get_all()
+        return sorted(self.request.auth.application.allowed_chatbots.get_all().values_list("id", flat=True))
 
 
 class SessionListView(SyncView):
