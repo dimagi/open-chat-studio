@@ -23,6 +23,7 @@ from django_tables2 import SingleTableView
 from apps.channels.models import ChannelPlatform
 from apps.chat.exceptions import ServiceWindowExpiredException
 from apps.cost_tracking.models import PricingRule, PricingSource, ServiceKind
+from apps.documents.models import Collection, DocumentSource
 from apps.evaluations.models import Evaluator
 from apps.experiments.models import Experiment
 from apps.files.forms import get_file_formset
@@ -150,6 +151,28 @@ def _experiment_chip_label(experiment) -> str:
     return f"{experiment.name} {experiment.get_version_name()} [published]"
 
 
+def _document_source_collection_chips(document_sources: list) -> list[Chip]:
+    """One chip per collection holding ``document_sources``.
+
+    Every source counts, versions included: ``DocumentSource.auth_provider`` is PROTECTed
+    whichever row holds it.
+    """
+    collections = (
+        Collection.objects.get_all()
+        .filter(id__in={source.collection_id for source in document_sources})
+        .order_by("name", "version_number")
+    )
+    return [
+        Chip(
+            label=collection.name
+            if collection.is_working_version
+            else f"{collection.name} [{collection.get_version_name()}]",
+            url=collection.get_absolute_url(),
+        )
+        for collection in collections
+    ]
+
+
 @require_http_methods(["DELETE"])
 @login_and_team_required
 def delete_service_provider(request, team_slug: str, provider_type: str, pk: int):
@@ -180,6 +203,9 @@ def delete_service_provider(request, team_slug: str, provider_type: str, pk: int
                 for evaluator in filtered_objects
                 if isinstance(evaluator, Evaluator)
             ],
+            "collections": _document_source_collection_chips(
+                [obj for obj in related_objects if isinstance(obj, DocumentSource)]
+            ),
         }
         if any(chips_by_kind.values()):
             return render_referenced_objects_modal("service provider", **chips_by_kind)
