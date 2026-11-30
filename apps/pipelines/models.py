@@ -33,6 +33,7 @@ from apps.pipelines.flow import (
 from apps.pipelines.helper import create_pipeline_with_nodes, duplicate_pipeline_with_new_ids
 from apps.pipelines.node_type import NodeType, node_types_declaring, server_managed_node_types
 from apps.pipelines.node_writes import content_nodes_from_data, write_content_nodes
+from apps.pipelines.versioning import all_versioned_param_specs
 from apps.teams.models import BaseTeamModel
 from apps.teams.utils import get_slug_for_team
 from apps.utils.fields import SanitizedJSONField, as_int
@@ -457,13 +458,25 @@ class Pipeline(BaseTeamModel, VersionsMixin):
         )
 
     def _get_version_details(self) -> VersionDetails:
+        # Eager-load the records node params reference so building each node's version details
+        # doesn't query per node (N+1).
+        select_related, prefetch_related = set(), set()
+        for spec in all_versioned_param_specs():
+            selects, prefetches = spec.related_names_to_prefetch()
+            select_related.update(selects)
+            prefetch_related.update(prefetches)
+        nodes = (
+            self.node_set.exclude(type__in=server_managed_node_types())
+            .select_related(*sorted(select_related))
+            .prefetch_related(*sorted(prefetch_related))
+        )
         return VersionDetails(
             instance=self,
             fields=[
                 VersionField(name="name", raw_value=self.name),
                 VersionField(
                     name="nodes",
-                    queryset=self.node_set.exclude(type__in=server_managed_node_types()),
+                    queryset=nodes,
                     to_display=lambda node: node.display_name,
                 ),
                 # Edges live in ``data`` rather than in a row of their own (ADR-0049), so without
@@ -787,7 +800,7 @@ class Node(BaseModel, VersionsMixin, CustomActionOperationMixin):
             if spec := specs_by_param.get(name):
                 # Load the referenced record(s) for display
                 name = spec.display_name
-                value = spec.resolve_for_display(value)
+                value = spec.resolve_for_display(self, value)
             else:
                 match name:
                     case "tools":
