@@ -44,6 +44,14 @@
       {% endfor %}
     </ul>
   {% endif %}
+  {% if document_sources %}
+    <h2 class="font-semibold my-2">Collections (document sources)</h2>
+    <ul class="list-disc list-inside">
+      {% for document_source in document_sources %}
+        <li><c-ui.chip :chip="document_source" /></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
   {% if team_settings %}
     <h2 class="font-semibold my-2">Team settings</h2>
     <ul class="list-disc list-inside">

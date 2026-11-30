@@ -23,6 +23,7 @@ from django_tables2 import SingleTableView
 from apps.channels.models import ChannelPlatform
 from apps.chat.exceptions import ServiceWindowExpiredException
 from apps.cost_tracking.models import PricingRule, PricingSource, ServiceKind
+from apps.documents.models import DocumentSource
 from apps.evaluations.models import Evaluator
 from apps.experiments.models import Experiment
 from apps.files.forms import get_file_formset
@@ -150,6 +151,29 @@ def _experiment_chip_label(experiment) -> str:
     return f"{experiment.name} {experiment.get_version_name()} [published]"
 
 
+def _document_source_chips(service_config) -> list[Chip]:
+    """Chips for the collections whose document sources still use ``service_config``.
+
+    ``DocumentSource.auth_provider`` is ``on_delete=PROTECT``, so *every* referencing row
+    blocks deletion — including versions and archived sources, which the default manager
+    and ``matches_blocking_deletion_condition`` would otherwise skip. One chip per working
+    collection.
+    """
+    if not isinstance(service_config, AuthProvider):
+        return []
+    sources = (
+        DocumentSource.objects.get_all()
+        .filter(auth_provider=service_config)
+        .select_related("collection", "collection__working_version")
+    )
+    chips = {}
+    for source in sources:
+        collection = source.collection.working_version or source.collection
+        if collection.id not in chips:
+            chips[collection.id] = Chip(label=f"{collection.name}: {source}", url=collection.get_absolute_url())
+    return list(chips.values())
+
+
 @require_http_methods(["DELETE"])
 @login_and_team_required
 def delete_service_provider(request, team_slug: str, provider_type: str, pk: int):
@@ -163,6 +187,10 @@ def delete_service_provider(request, team_slug: str, provider_type: str, pk: int
         and request.team.moderation_provider_id == service_config.id
     ):
         return render_referenced_objects_modal("service provider", team_settings=[_("Message moderation")])
+    document_source_chips = _document_source_chips(service_config)
+    if document_source_chips:
+        return render_referenced_objects_modal("service provider", document_sources=document_source_chips)
+
     related_objects = get_related_objects(service_config)
 
     if related_objects:

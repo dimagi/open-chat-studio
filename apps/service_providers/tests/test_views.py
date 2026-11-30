@@ -26,6 +26,7 @@ from apps.service_providers.models import (
 from apps.service_providers.utils import ServiceProvider
 from apps.service_providers.views import _format_context
 from apps.teams.backends import CHAT_VIEWER_GROUP
+from apps.utils.factories.documents import DocumentSourceFactory
 from apps.utils.factories.evaluations import EvaluatorFactory
 from apps.utils.factories.pipelines import NodeFactory
 from apps.utils.factories.service_provider_factories import (
@@ -600,6 +601,46 @@ def test_delete_llm_provider_blocked_by_an_evaluator(team_with_users, authed_cli
     assert LlmProvider.objects.filter(pk=provider.pk).exists()
     evaluator.refresh_from_db()
     assert evaluator.llm_provider_id == provider.id
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize("variant", ["working", "version_only", "archived"])
+def test_delete_auth_provider_blocked_by_document_source(team_with_users, authed_client, variant):
+    """DocumentSource.auth_provider is PROTECT, so any referencing source (working, version or
+    archived) must block deletion with the modal instead of raising ProtectedError."""
+    provider = AuthProviderFactory(team=team_with_users)
+    source = DocumentSourceFactory(collection__team=team_with_users, auth_provider=provider)
+    if variant == "version_only":
+        DocumentSourceFactory(collection=source.collection, working_version=source, auth_provider=provider)
+        source.auth_provider = None
+        source.save()
+    elif variant == "archived":
+        source.is_archived = True
+        source.save()
+
+    response = authed_client.delete(
+        reverse(
+            "service_providers:delete",
+            kwargs={"team_slug": team_with_users.slug, "provider_type": ServiceProvider.auth.slug, "pk": provider.pk},
+        )
+    )
+
+    assert response.status_code == 200
+    assert source.collection.name in response.content.decode()
+    assert AuthProvider.objects.filter(pk=provider.pk).exists()
+
+
+@pytest.mark.django_db()
+def test_delete_auth_provider_without_references(team_with_users, authed_client):
+    provider = AuthProviderFactory(team=team_with_users)
+    response = authed_client.delete(
+        reverse(
+            "service_providers:delete",
+            kwargs={"team_slug": team_with_users.slug, "provider_type": ServiceProvider.auth.slug, "pk": provider.pk},
+        )
+    )
+    assert response.status_code == 200
+    assert not AuthProvider.objects.filter(pk=provider.pk).exists()
 
 
 @pytest.mark.parametrize(
