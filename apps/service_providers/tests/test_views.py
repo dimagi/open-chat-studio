@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from apps.channels.models import ChannelPlatform
 from apps.chat.exceptions import ServiceWindowExpiredException
+from apps.documents.models import DocumentSource
 from apps.service_providers.messaging_service import MetaCloudAPIService
 from apps.service_providers.models import (
     AuthProvider,
@@ -26,6 +27,7 @@ from apps.service_providers.models import (
 from apps.service_providers.utils import ServiceProvider
 from apps.service_providers.views import _format_context
 from apps.teams.backends import CHAT_VIEWER_GROUP
+from apps.utils.factories.documents import CollectionFactory, DocumentSourceFactory
 from apps.utils.factories.evaluations import EvaluatorFactory
 from apps.utils.factories.pipelines import NodeFactory
 from apps.utils.factories.service_provider_factories import (
@@ -600,6 +602,46 @@ def test_delete_llm_provider_blocked_by_an_evaluator(team_with_users, authed_cli
     assert LlmProvider.objects.filter(pk=provider.pk).exists()
     evaluator.refresh_from_db()
     assert evaluator.llm_provider_id == provider.id
+
+
+def _delete_auth_provider(client, provider):
+    return client.delete(
+        reverse(
+            "service_providers:delete",
+            kwargs={"team_slug": provider.team.slug, "provider_type": ServiceProvider.auth.slug, "pk": provider.pk},
+        )
+    )
+
+
+@pytest.mark.django_db()
+def test_delete_auth_provider_blocked_by_a_document_source(team_with_users, authed_client):
+    provider = AuthProviderFactory.create(team=team_with_users)
+    collection = CollectionFactory.create(team=team_with_users, name="Handbook")
+    document_source = DocumentSourceFactory.create(collection=collection, auth_provider=provider)
+
+    response = _delete_auth_provider(authed_client, provider)
+
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert "Handbook" in content
+    assert collection.get_absolute_url() in content
+    assert AuthProvider.objects.filter(pk=provider.pk).exists()
+    document_source.refresh_from_db()
+    assert document_source.auth_provider_id == provider.id
+
+
+@pytest.mark.django_db()
+@mock.patch("apps.documents.tasks.delete_document_source_task.delay")
+def test_delete_auth_provider_not_blocked_by_an_archived_document_source(_delete_task, team_with_users, authed_client):
+    provider = AuthProviderFactory.create(team=team_with_users)
+    document_source = DocumentSourceFactory.create(collection__team=team_with_users, auth_provider=provider)
+    document_source.archive()
+
+    response = _delete_auth_provider(authed_client, provider)
+
+    assert response.status_code == 200
+    assert not AuthProvider.objects.filter(pk=provider.pk).exists()
+    assert DocumentSource.objects.get_all().filter(pk=document_source.pk).exists()
 
 
 @pytest.mark.parametrize(

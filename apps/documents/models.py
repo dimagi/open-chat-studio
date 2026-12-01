@@ -767,11 +767,14 @@ class DocumentSource(BaseTeamModel, VersionsMixin):
         )
 
     def archive(self, delete_files=True) -> bool:
+        """Archive the source and release its auth provider, which is PROTECTed while referenced."""
         from apps.documents.tasks import (  # noqa: PLC0415 - circular: documents.tasks imports documents.models
             delete_document_source_task,
         )
 
-        super().archive()
+        self.is_archived = True
+        self.auth_provider = None
+        self.save(update_fields=["is_archived", "auth_provider"])
         if delete_files:
             delete_document_source_task.delay(self.id)
         return True
