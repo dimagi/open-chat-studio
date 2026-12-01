@@ -29,6 +29,7 @@ from apps.utils.factories.experiment import SourceMaterialFactory
 from apps.utils.factories.files import FileFactory
 from apps.utils.factories.pipelines import NodeFactory, PipelineFactory
 from apps.utils.factories.service_provider_factories import (
+    EmbeddingProviderModelFactory,
     LlmProviderFactory,
     LlmProviderModelFactory,
 )
@@ -702,3 +703,50 @@ class TestNodeDisplayName:
     def test_display_name(self, params, expected):
         node = Node(flow_id="LLMResponseWithPrompt-a1b2c", type="LLMResponseWithPrompt", params=params)
         assert node.display_name == expected
+
+
+@pytest.mark.django_db()
+class TestPipelineVersionDetailsQueries:
+    """Regression test: comparing a pipeline with its latest version must not query per node (N+1)."""
+
+    def _create_pipeline_with_llm_nodes(self, count):
+        pipeline = PipelineFactory.create()
+        # Share the providers across collections: EmbeddingProviderModel is unique per (team, name, type)
+        llm_provider = LlmProviderFactory.create(team=pipeline.team)
+        embedding_model = EmbeddingProviderModelFactory.create(team=pipeline.team)
+        for _ in range(count):
+            NodeFactory.create(
+                type=LLMResponseWithPrompt.__name__,
+                pipeline=pipeline,
+                params={
+                    "source_material_id": str(SourceMaterialFactory.create(team=pipeline.team).id),
+                    "collection_index_ids": [
+                        CollectionFactory.create(
+                            team=pipeline.team,
+                            is_index=True,
+                            llm_provider=llm_provider,
+                            embedding_provider_model=embedding_model,
+                        ).id
+                        for _ in range(2)
+                    ],
+                },
+            )
+        pipeline.create_new_version()
+        return Pipeline.objects.get(id=pipeline.id)
+
+    def _count_compare_queries(self, pipeline):
+        with CaptureQueriesContext(connection) as ctx:
+            pipeline.compare_with_latest()
+        return len(ctx.captured_queries)
+
+    def test_compare_with_latest_query_count_does_not_grow_with_nodes(self):
+        one_node = self._count_compare_queries(self._create_pipeline_with_llm_nodes(1))
+        many_nodes = self._count_compare_queries(self._create_pipeline_with_llm_nodes(4))
+        assert many_nodes == one_node
+
+    def test_version_details_resolve_referenced_records(self):
+        pipeline = self._create_pipeline_with_llm_nodes(1)
+        node = pipeline.node_set.get(type=LLMResponseWithPrompt.__name__)
+        fields = {field.name: field.raw_value for field in node.version_details.fields}
+        assert fields["source_material"] == node.source_material
+        assert fields["Collection Indexes"] == sorted(node.collection_indexes.all(), key=lambda c: c.id)

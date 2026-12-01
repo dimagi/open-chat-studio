@@ -482,6 +482,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "apps.api.permissions.IsAuthenticatedOrMachineToken",
         "apps.api.permissions.ReadOnlyAPIKeyPermission",
+        "apps.api.permissions.TeamNotPendingDeletion",
         "apps.oauth.permissions.TokenHasOAuthScope",
     ],
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
@@ -598,6 +599,13 @@ SPECTACULAR_SETTINGS = {
             ),
         },
         {
+            "name": "Sessions",
+            "description": (
+                "Pull a team's sessions and messages incrementally, so an external system can keep a copy "
+                "in sync without re-reading everything."
+            ),
+        },
+        {
             "name": "Source Material",
             "description": "List, create, update and archive the source material that pipeline nodes draw on.",
         },
@@ -653,6 +661,8 @@ def _celery_task_queues() -> tuple[Queue, ...]:
 
 
 CELERY_TASK_QUEUES = _celery_task_queues()
+
+TEAM_DELETION_GRACE_PERIOD = timedelta(days=env.int("TEAM_DELETION_GRACE_PERIOD_DAYS", default=30))
 
 SCHEDULED_TASKS = {
     "files.tasks.clean_up_expired_files": {
@@ -711,6 +721,10 @@ SCHEDULED_TASKS = {
     "evaluations.auto_population.auto_populate_eval_datasets": {
         "task": "apps.evaluations.auto_population.auto_populate_eval_datasets",
         "schedule": timedelta(minutes=5),
+    },
+    "teams.tasks.delete_teams_past_grace_period": {
+        "task": "apps.teams.tasks.delete_teams_past_grace_period",
+        "schedule": crontab(minute="15", hour="3"),
     },
     "evaluations.tasks.coordinate_evaluation_runs": {
         "task": "apps.evaluations.tasks.coordinate_evaluation_runs",
@@ -926,10 +940,10 @@ LOGGING = {
         },
         "django": {"handlers": [HANDLER], "level": env("DJANGO_LOG_LEVEL", default="INFO"), "propagate": False},
         "ocs": {"handlers": [HANDLER], "level": LOG_LEVEL, "propagate": IS_TESTING},
-        "httpx": {"handlers": [HANDLER], "level": "WARN"},
-        "slack_bolt": {"handlers": [HANDLER], "level": "DEBUG"},
-        "celery.app.trace": {"level": "INFO", "handlers": [HANDLER]},
-        "ocs.request": {"handlers": [HANDLER], "level": "INFO"},
+        "httpx": {"level": "WARN"},
+        "slack_bolt": {"level": "DEBUG"},
+        "celery.app.trace": {"level": "INFO"},
+        "ocs.request": {"level": "INFO"},
         # disable these when using JSON logging (see `apps.web.request_logging_middleware.RequestLoggingMiddleware`)
         "django.request": {"handlers": [HANDLER], "level": "CRITICAL" if JSON_LOGGING else "INFO", "propagate": False},
         "django.server": {"handlers": [HANDLER], "level": "CRITICAL" if JSON_LOGGING else "INFO", "propagate": False},
@@ -964,6 +978,11 @@ DJANGO_TABLES2_ROW_ATTRS = {
 
 # This is only used for development purposes
 SITE_URL_ROOT = env("SITE_URL_ROOT", default=None)
+
+# Replaces the User-Agent built from PROJECT_METADATA["NAME"] and the site URL on requests
+# made with an auth provider. Tests get a fixed value because the built one reads the Site
+# record, which tests without database access cannot.
+OUTBOUND_USER_AGENT = env("OUTBOUND_USER_AGENT", default="OpenChatStudio-Test" if IS_TESTING else "")
 
 # Taggit
 TAGGIT_CASE_INSENSITIVE = True

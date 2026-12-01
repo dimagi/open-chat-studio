@@ -30,11 +30,6 @@ version section when a release is cut.
 ### Upgrading
 <!-- Manual steps, in the order they must run relative to the deploy. Omit if
      the upgrade is "pull the new tag and deploy". -->
-- After deploying, run `python manage.py fold_message_attachment_ids` (#1901). It moves the file
-  ids that chat messages store under the `cited_files` and `generated_files` metadata keys into
-  `ocs_attachment_file_ids`, 10,000 message ids per transaction. `--dry-run` reports how many
-  messages it would change. A later release reruns it as a migration and stops reading the old
-  keys.
 
 ### Migrations
 <!-- Only migrations that are long-running or locking, irreversible, need a
@@ -45,6 +40,20 @@ version section when a release is cut.
   deploy makes the old release fail its chatbot queries until the new one is serving. Deploy a
   release that contains `0156` first, or stop the old release before migrating. The stored values
   are not kept; reversing the migration re-adds the column with every row `false`.
+- `chat.0033` moves the file ids chat messages store under the `cited_files` and `generated_files`
+  metadata keys into `ocs_attachment_file_ids`, now the only key read (#1901). It runs one `UPDATE`
+  per 10,000 message ids and reads every row of `chat_chatmessage`, so on a large table it takes a
+  while; it locks only the rows it changes. Releases before this one write the old keys, so a reply
+  the previous release saves after the migration starts keeps them and its files stop showing in the
+  transcript. Stop the previous release before migrating. Reversing the migration leaves the data as
+  it is.
+- `experiments.0158` builds three indexes on `experiments_participant` with
+  `CREATE INDEX CONCURRENTLY` (#3796): trigram indexes on `UPPER(identifier)` and `UPPER(name)`,
+  and a b-tree on `remote_id`. Writes continue during the build, which can take several minutes
+  on a large participant table. The migration is only recorded once all three finish, so if
+  a build fails, drop every index it got to, valid or not, before rerunning it:
+  `DROP INDEX CONCURRENTLY IF EXISTS` on `participant_identifier_upper_trgm_idx`,
+  `participant_name_upper_trgm_idx` and `participant_remote_id_idx`.
 
 ### Deprecations and removals
 - The legacy web chat (public `/start/` links, invitations, the server-rendered chat page and the
@@ -68,6 +77,17 @@ version section when a release is cut.
      the process environment, whether or not it is required and whatever its
      default. Also a changed default that alters behavior. State the default and
      whether it is required. -->
+- `OUTBOUND_USER_AGENT` (optional, default unset) replaces the User-Agent sent on
+  every request made with an auth provider: custom actions, the HTTP pipeline
+  node, MCP servers, document sources and OAuth token requests. Left unset, those
+  requests send `OpenChatStudio (+<site URL>)`, built from the Site record, where
+  they previously sent httpx's `python-httpx/<version>`. A custom action whose
+  OpenAPI spec declares a `User-Agent` header parameter sends that value instead.
+- `TEAM_DELETION_GRACE_PERIOD_DAYS` (optional, default `30`): how long a team stays disabled
+  after an admin deletes it before its data is permanently removed. Deleting a team no longer
+  removes its data straight away: the team is disabled at once, and a new daily Celery beat task,
+  `teams.tasks.delete_teams_past_grace_period` (03:15), deletes teams whose grace period has passed.
+  Celery beat must be running for deletions to complete.
 
 ### Deployment
 <!-- Changes to the shape of a deployment: process types, Celery queues,

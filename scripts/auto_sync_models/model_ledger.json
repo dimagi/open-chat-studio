@@ -1024,6 +1024,17 @@
       "effort_levels": []
     }
   },
+  "google_vertex_ai/gemini-4-neon-cyber-permissive": {
+    "first_seen": "2026-11-24",
+    "verdict": "rejected",
+    "reason": "Gated cybersecurity variant of gemini-4-neon, not a general chat model; same verdict as the argon and carbon cyber-permissive variants.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "xhigh"
+      ]
+    }
+  },
   "google_vertex_ai/gemini-omni-1.1-flash": {
     "first_seen": "2026-09-17",
     "verdict": "rejected",
@@ -1614,6 +1625,18 @@
       "reasoning": true
     }
   },
+  "openai/gpt-6-astra-healthcare": {
+    "first_seen": "2026-11-28",
+    "verdict": "rejected",
+    "reason": "Healthcare-domain variant absent from OpenAI's model catalogue, which lists only gpt-6-astra.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "max",
+        "xhigh"
+      ]
+    }
+  },
   "openai/gpt-6-astra-law": {
     "first_seen": "2026-11-06",
     "verdict": "rejected",
@@ -1638,6 +1661,54 @@
     "first_seen": "2026-11-06",
     "verdict": "rejected",
     "reason": "Life-sciences model restricted to approved organizations, with no published context window.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "max",
+        "xhigh"
+      ]
+    }
+  },
+  "openai/gpt-6.1-sol-healthcare": {
+    "first_seen": "2026-11-28",
+    "verdict": "rejected",
+    "reason": "Healthcare-domain variant absent from OpenAI's model catalogue, which lists only gpt-6.1-sol.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "max",
+        "xhigh"
+      ]
+    }
+  },
+  "openai/gpt-6.2-astra-healthcare": {
+    "first_seen": "2026-11-28",
+    "verdict": "rejected",
+    "reason": "Healthcare-domain variant absent from OpenAI's model catalogue, which lists only gpt-6.2-astra and gpt-6.2-sol.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "max",
+        "xhigh"
+      ]
+    }
+  },
+  "openai/gpt-6.2-astra-law": {
+    "first_seen": "2026-11-18",
+    "verdict": "rejected",
+    "reason": "Legal-domain variant absent from OpenAI's model catalogue, which lists only gpt-6.2-astra and gpt-6.2-sol.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "max",
+        "xhigh"
+      ]
+    }
+  },
+  "openai/gpt-6.2-sol-healthcare": {
+    "first_seen": "2026-11-28",
+    "verdict": "rejected",
+    "reason": "Healthcare-domain variant absent from OpenAI's model catalogue, which lists only gpt-6.2-astra and gpt-6.2-sol.",
     "params": {
       "reasoning": true,
       "effort_levels": [
