@@ -13,5 +13,6 @@ class Migration(migrations.Migration):
 
     operations = [
         llm_model_migration(),
+        RunDataMigration("notify_deprecated_models", command_options={"force": True}),
         RunDataMigration("remove_deprecated_models", command_options={"force": True}),
     ]
