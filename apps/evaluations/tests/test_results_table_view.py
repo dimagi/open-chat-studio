@@ -216,9 +216,9 @@ class TestResultsTableFilteringAndBadges:
 
 @pytest.mark.django_db()
 class TestResultsTableCuratedColumns:
-    """The results table shows a fixed set of columns - #, Dataset Input, Generated
-    Response, one per evaluator output field, and Cost - not the full grab-bag of
-    context/tag/session-link columns build_evaluation_table_data also produces.
+    """For an evaluator whose reads cannot be worked out, the results table shows #, Dataset
+    Input, Generated Response, one column per evaluator output field, and Cost - not the
+    full grab-bag of context/tag/session-link columns build_evaluation_table_data also produces.
     """
 
     def test_dataset_output_and_session_links_are_not_columns(self, client, team_with_users):
@@ -406,3 +406,93 @@ class TestResultsTableSessionMode:
 
         assert "user: hi there" in response.content.decode()
         assert "assistant: hello!" in response.content.decode()
+
+
+def _judge_result(run, evaluator, *, context=None):
+    output = EvaluatorResult(
+        message={
+            "input": {"content": "the question", "role": "human"},
+            "output": {"content": "the expected answer", "role": "ai"},
+            "context": context or {},
+            "history": [],
+            "metadata": {},
+        },
+        result={"sentiment": "positive", "score": 5},
+        generated_response="the generated answer",
+    ).model_dump()
+    return EvaluationResultFactory.create(output=output, team=run.team, run=run, evaluator=evaluator)
+
+
+@pytest.mark.django_db()
+class TestResultsTableColumnChoice:
+    """Message-data columns default to what the evaluators read; `show`/`hide` override that."""
+
+    def _get(self, client, team, prompt, *, context=None, query=""):
+        evaluator = EvaluatorFactory.create(team=team, name="Judge")
+        evaluator.params = {**evaluator.params, "prompt": prompt}
+        evaluator.save()
+        config = EvaluationConfigFactory.create(team=team, evaluators=[evaluator])
+        run = EvaluationRunFactory.create(team=team, config=config, evaluator_ids=[evaluator.id])
+        _judge_result(run, evaluator, context=context)
+        client.force_login(team.members.first())
+        url = reverse("evaluations:evaluation_results_table", args=[team.slug, config.id, run.id])
+        return client.get(f"{url}{query}")
+
+    def test_defaults_follow_prompt_variables(self, client, team_with_users):
+        response = self._get(client, team_with_users, "Compare {output.content} with {generated_response}")
+
+        assert list(response.context["table"].columns.columns) == [
+            "#",
+            "Dataset Output",
+            "Generated Response",
+            "score (Judge)",
+            "sentiment (Judge)",
+            "Cost",
+        ]
+
+    def test_unused_columns_are_offered_but_hidden(self, client, team_with_users):
+        response = self._get(client, team_with_users, "{generated_response} {context.topic}", context={"topic": "t"})
+
+        options = {option.key: option.visible for option in response.context["column_options"]}
+        assert options == {
+            "Dataset Input": False,
+            "Dataset Output": False,
+            "Generated Response": True,
+            "topic": True,
+            "sentiment (Judge)": True,
+            "score (Judge)": True,
+            "Cost": True,
+        }
+
+    def test_referenced_context_key_is_a_column(self, client, team_with_users):
+        response = self._get(client, team_with_users, "{context.topic}", context={"topic": "billing", "other": "x"})
+
+        columns = list(response.context["table"].columns.columns)
+        assert "topic" in columns
+        assert "other" not in columns
+        assert response.context["table"].columns["topic"].header == "context.topic"
+
+    def test_show_and_hide_override_the_defaults(self, client, team_with_users):
+        response = self._get(
+            client,
+            team_with_users,
+            "{generated_response}",
+            query="?show=Dataset+Input&hide=Generated+Response&hide=Cost",
+        )
+
+        assert list(response.context["table"].columns.columns) == [
+            "#",
+            "Dataset Input",
+            "score (Judge)",
+            "sentiment (Judge)",
+        ]
+
+    def test_picker_keeps_the_filter_but_not_the_page(self, client, team_with_users):
+        response = self._get(
+            client,
+            team_with_users,
+            "{generated_response}",
+            query="?filter_field=sentiment+%28Judge%29&filter_value=positive&page=1&hide=Cost",
+        )
+
+        assert response.context["column_picker_params"] == ("filter_field=sentiment+%28Judge%29&filter_value=positive")

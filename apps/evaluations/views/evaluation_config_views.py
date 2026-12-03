@@ -54,6 +54,14 @@ from apps.evaluations.models import (
     Evaluator,
     raise_if_runs_in_flight,
 )
+from apps.evaluations.result_columns import (
+    DATASET_INPUT,
+    DATASET_OUTPUT,
+    GENERATED_RESPONSE,
+    LINKS,
+    SESSION_PREVIEW,
+    evaluators_reads,
+)
 from apps.evaluations.tables import EvaluationConfigTable, EvaluationRunTable
 from apps.evaluations.tagging import remove_applied_tags_for_runs
 from apps.evaluations.tasks import (
@@ -520,9 +528,13 @@ class EvaluationResultDataMixin:
         return evaluation_message_cost(self.evaluation_run.config_id, self.evaluation_run.id)
 
     @cached_property
+    def _results(self) -> list[EvaluationResult]:
+        return list(self.evaluation_run.table_results())
+
+    @cached_property
     def _all_rows(self) -> list[dict]:
         """Every row of the run, before the active filter pill narrows them."""
-        results = list(self.evaluation_run.table_results())
+        results = self._results
         failed_message_ids = {result.message_id for result in results if is_failed_output(result.output)}
         data = build_evaluation_table_data(results, include_ids=True)
         for row in data:
@@ -584,6 +596,16 @@ class EvaluationResultDataMixin:
         return self._table_rows
 
 
+@dataclass(frozen=True)
+class ResultColumnOption:
+    """A column the user can show or hide in the results table."""
+
+    key: str
+    label: str
+    default_visible: bool
+    visible: bool
+
+
 class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
     permission_required = "evaluations.view_evaluationrun"
     template_name = "evaluations/evaluation_results_table.html"
@@ -614,6 +636,53 @@ class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMix
 
         return pagination_config
 
+    @cached_property
+    def context_columns(self) -> dict[str, str]:
+        """Row key -> label for each message context key, skipping any that collide with another column."""
+        reserved = {"#", LINKS, SESSION_PREVIEW, "Cost", "Tokens", "message_id", "has_error", "Applied Tags"}
+        reserved |= set(EVALUATION_RUN_FIXED_HEADERS)
+        reserved |= {key for key, _label in self.dynamic_columns}
+        keys = {}
+        for result in self._results:
+            for key in result.message_context:
+                if key != "current_datetime" and key not in reserved:
+                    keys[key] = f"context.{key}"
+        return keys
+
+    @cached_property
+    def column_options(self) -> list[ResultColumnOption]:
+        """Every column the user can toggle, in display order, with its default and current visibility.
+
+        Message-data columns default to shown when an evaluator reads that data; evaluator output
+        fields and Cost default to shown. The `show` and `hide` query parameters override the defaults.
+        """
+        reads = evaluators_reads(self.evaluators)
+        candidates: list[tuple[str, str, bool]] = []
+        if self.is_session_mode:
+            candidates.append((LINKS, LINKS, True))
+            candidates.append((SESSION_PREVIEW, "Preview", SESSION_PREVIEW in reads.columns))
+        else:
+            candidates += [
+                (key, key, key in reads.columns)
+                for key in (DATASET_INPUT, DATASET_OUTPUT, GENERATED_RESPONSE)
+                if any(row.get(key) for row in self._all_rows)
+            ]
+        candidates += [(key, label, key in reads.context_keys) for key, label in self.context_columns.items()]
+        candidates += [(key, label, True) for key, label in self.dynamic_columns]
+        candidates.append(("Cost", "Cost", True))
+
+        show = set(self.request.GET.getlist("show"))
+        hide = set(self.request.GET.getlist("hide"))
+        return [
+            ResultColumnOption(
+                key=key,
+                label=label,
+                default_visible=default,
+                visible=key not in hide and (default or key in show),
+            )
+            for key, label, default in candidates
+        ]
+
     def get_highlight_result_id(self):
         """Extract and validate the result_id query parameter for highlighting."""
         try:
@@ -639,13 +708,23 @@ class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMix
         # re-render together on every pill click.
         context["total_results"] = self.evaluation_run.results.count()
         context["is_preview"] = self.evaluation_run.type == EvaluationRunType.PREVIEW
+        context["column_options"] = self.column_options
+        context["column_storage_key"] = f"eval-result-columns-{self.evaluation_run.config_id}"
+        # Query parameters the column picker keeps when it reloads the table: the active filter pill
+        # and sort, not the page (a different column set starts back on page 1) or old overrides.
+        context["column_picker_params"] = urlencode(
+            [
+                (key, value)
+                for key, values in self.request.GET.lists()
+                if key not in ("show", "hide", "page", "result_id")
+                for value in values
+            ]
+        )
         return context
 
     def get_table_class(self):
-        """Build a Table subclass with one Column per curated field: #, Dataset Input,
-        Generated Response, one per evaluator output field, and Cost — not the full
-        grab-bag of keys `build_evaluation_table_data` produces (message context, Applied
-        Tags, session links aren't shown here).
+        """Build a Table subclass with # and one Column per visible entry of `column_options`,
+        not the full grab-bag of keys `build_evaluation_table_data` produces.
         """
         data = self.get_table_data()
         if not data:
@@ -654,12 +733,7 @@ class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMix
         highlight_result_id = self.get_highlight_result_id()
         filter_query = self.filter_query()
 
-        if self.is_session_mode:
-            column_keys = ["#", "Links", "Session Preview"]
-        else:
-            column_keys = ["#", "Dataset Input", "Generated Response"]
-        column_keys += [key for key, _label in self.dynamic_columns]
-        column_keys.append("Cost")
+        column_keys = ["#", *(option.key for option in self.column_options if option.visible)]
         attrs = {key: self.get_column(key) for key in column_keys}
 
         # Define row class factory to add highlighting
@@ -733,6 +807,12 @@ class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMix
                 extra_context={"category_values": column.values},
             )
 
+        if key in self.context_columns:
+            return TemplateColumn(
+                template_name="evaluations/components/truncated_text_column.html",
+                verbose_name=self.context_columns[key],
+            )
+
         dynamic_labels = dict(self.dynamic_columns)
         if key in dynamic_labels:
             # A free-text evaluator field (e.g. reasoning) can run just as long as the
@@ -796,7 +876,7 @@ class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMix
                     template_name="evaluations/components/truncated_text_column.html",
                     verbose_name="Preview",
                 )
-            case "Dataset Input" | "Generated Response":
+            case "Dataset Input" | "Dataset Output" | "Generated Response":
                 # Clamped to 2 lines - these are free-text dataset/model output and can run
                 # arbitrarily long, which would otherwise blow out every row's height. The
                 # full text is still one click away in the detail panel.

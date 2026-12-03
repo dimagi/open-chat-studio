@@ -239,6 +239,59 @@
           <div id="results-table" hx-get="{{ table_url }}" hx-trigger="load"></div>
         </div>
       </div>
+      <script>
+        // Column choices are stored per evaluation config as overrides of the table's defaults
+        // (`show`/`hide` query parameters), so a column added later still follows its default.
+        (function () {
+          function readOverrides(storageKey) {
+            try {
+              return JSON.parse(localStorage.getItem(storageKey)) || {};
+            } catch (e) {
+              return {};
+            }
+          }
+
+          function appendOverrides(params, overrides) {
+            (overrides.show || []).forEach(function (key) { params.append('show', key); });
+            (overrides.hide || []).forEach(function (key) { params.append('hide', key); });
+          }
+
+          window.applyEvalResultColumns = function (form, reset) {
+            const overrides = {show: [], hide: []};
+            if (!reset) {
+              form.querySelectorAll('input[data-column]').forEach(function (input) {
+                const isDefault = input.dataset.default === '1';
+                if (input.checked && !isDefault) overrides.show.push(input.dataset.column);
+                if (!input.checked && isDefault) overrides.hide.push(input.dataset.column);
+              });
+            }
+            try {
+              if (overrides.show.length || overrides.hide.length) {
+                localStorage.setItem(form.dataset.storageKey, JSON.stringify(overrides));
+              } else {
+                localStorage.removeItem(form.dataset.storageKey);
+              }
+            } catch (e) {}
+            const params = new URLSearchParams(form.dataset.params);
+            appendOverrides(params, overrides);
+            const query = params.toString();
+            htmx.ajax('GET', form.dataset.url + (query ? '?' + query : ''), {
+              target: '#results-table',
+              swap: 'innerHTML',
+            }).then(function () {
+              if (!reset) document.getElementById('result-columns-menu')?.setAttribute('open', '');
+            });
+          };
+
+          const table = document.getElementById('results-table');
+          const overrides = readOverrides('eval-result-columns-{{ evaluation_run.config_id }}');
+          const [path, query] = table.getAttribute('hx-get').split('?');
+          const params = new URLSearchParams(query || '');
+          appendOverrides(params, overrides);
+          const fullQuery = params.toString();
+          table.setAttribute('hx-get', path + (fullQuery ? '?' + fullQuery : ''));
+        })();
+      </script>
       {# Detail side panel: table rows hx-get their result into here (see EvaluationResultDetailView) #}
       <div id="result-detail-panel"></div>
       <script>

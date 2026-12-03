@@ -4,8 +4,8 @@
     Results {% if is_preview %}(Preview){% endif %}
     {% if total_results %}<span class="text-sm font-normal text-base-content/60">{{ total_results }} total</span>{% endif %}
   </h2>
-  {% if filter_pills|length > 1 %}
-    <div class="flex flex-wrap gap-2">
+  <div class="flex flex-wrap items-center gap-2">
+    {% if filter_pills|length > 1 %}
       {% for pill in filter_pills %}
         <button class="btn btn-sm {% if pill.active %}btn-active{% endif %}"
                 hx-get="{{ table_url }}{% if pill.field %}{% querystring filter_field=pill.field filter_value=pill.value failed=None %}{% elif pill.failed %}{% querystring failed="1" filter_field=None filter_value=None %}{% endif %}"
@@ -14,8 +14,39 @@
           {{ pill.label }}
         </button>
       {% endfor %}
-    </div>
-  {% endif %}
+    {% endif %}
+    {% if column_options %}
+      <details id="result-columns-menu" class="dropdown dropdown-end"
+               x-data x-on:click.outside="$el.open = false">
+        <summary class="btn btn-sm btn-ghost" title="Choose which columns to show">
+          <i class="fa-solid fa-table-columns"></i>
+          Columns
+        </summary>
+        <div class="dropdown-content rounded-box bg-base-100 z-10 w-72 p-3 shadow-sm space-y-1">
+          <form id="result-columns-form"
+                data-url="{{ table_url }}"
+                data-params="{{ column_picker_params }}"
+                data-storage-key="{{ column_storage_key }}"
+                onchange="window.applyEvalResultColumns?.(this)">
+            {% for option in column_options %}
+              <label class="label w-full cursor-pointer justify-start gap-2 py-1 text-sm text-base-content">
+                <input type="checkbox" class="checkbox checkbox-sm"
+                       data-column="{{ option.key }}"
+                       data-default="{{ option.default_visible|yesno:"1,0" }}"
+                       {% if option.visible %}checked{% endif %}>
+                <span class="truncate" title="{{ option.label }}">{{ option.label }}</span>
+              </label>
+            {% endfor %}
+          </form>
+          <button type="button" class="btn btn-xs btn-ghost w-full"
+                  onclick="window.applyEvalResultColumns?.(document.getElementById('result-columns-form'), true)">
+            Reset to defaults
+          </button>
+          <p class="text-xs text-base-content/60">Defaults show the message data the evaluators' prompts use.</p>
+        </div>
+      </details>
+    {% endif %}
+  </div>
 </div>
 {% render_table table %}
 
