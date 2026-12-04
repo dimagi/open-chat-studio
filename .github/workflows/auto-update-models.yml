@@ -215,8 +215,9 @@ jobs:
             from `DEFAULT_LLM_PROVIDER_MODELS`, add it to `DELETED_MODELS` with
             a third tuple element naming a replacement where one exists so
             references move rather than clear, and add
-            `RunDataMigration("remove_deprecated_models", command_options={"force": True})`
-            to your migration. That repoints or clears live references and
+            `DeferDataMigration("remove_deprecated_models", command_options={"force": True})`
+            to your migration, with a dependency on
+            `("data_migrations", "0002_deferreddatamigration")`. That repoints or clears live references and
             emails the affected teams, so anything doubtful goes under
             `## Needs follow-up` instead.
 
