@@ -33,7 +33,7 @@ class ExperimentFilter(ChoiceColumnFilter):
         options = [{"id": exp["id"], "label": exp["name"]} for exp in experiments]
         return self.model_copy(update={"options": options})
 
-    def parse_query_value(self, value) -> list[int]:  # ty: ignore[invalid-method-override]
+    def parse_query_value(self, value) -> list[int]:  # ty: ignore[lost-keyword-for-regular-parameter]
         values = []
         for v in self.values_list(value):
             try:
@@ -80,7 +80,7 @@ class AnnotationQueueFilter(ChoiceColumnFilter):
         options.extend({"id": queue["id"], "label": queue["name"]} for queue in queues)
         return self.model_copy(update={"options": options})
 
-    def parse_query_value(self, value) -> list[int | str]:  # ty: ignore[invalid-method-override]
+    def parse_query_value(self, value) -> list[int | str]:  # ty: ignore[lost-keyword-for-regular-parameter]
         """Keep queue ids as ints and the 'none' sentinel; drop anything else."""
         values: list[int | str] = []
         for v in self.values_list(value):

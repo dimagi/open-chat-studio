@@ -165,7 +165,7 @@ class ScheduledTrigger(BaseModel, VersionsMixin):
         return qs.order_by("-created_at")
 
     @transaction.atomic()
-    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[incompatible-method-override]
         new_instance = super().create_new_version(save=False, is_copy=is_copy)
         new_instance.experiment = new_experiment
         new_instance.action = new_instance.action.create_new_version(is_copy=is_copy)

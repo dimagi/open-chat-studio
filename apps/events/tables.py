@@ -16,7 +16,7 @@ class ActionsColumn(tables.Column):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-    def render(self, value, record):  # ty: ignore[invalid-method-override]
+    def render(self, value, record):  # ty: ignore[incompatible-method-override]
         namespace = "chatbots"
         trigger_type = {
             "__timeout__": "timeout",
@@ -66,7 +66,7 @@ class ActionsColumn(tables.Column):
 
 
 class ParamsColumn(tables.Column):
-    def render(self, value, record):  # ty: ignore[invalid-method-override]
+    def render(self, value, record):  # ty: ignore[incompatible-method-override]
         formatted_items = truncate_dict_items(value)
         items = format_html_join("", "<li><strong>{}</strong>: {}</li>", formatted_items)
         return format_html("<ul>{}</ul>", items)

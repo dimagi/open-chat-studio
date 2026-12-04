@@ -99,7 +99,7 @@ from apps.web.waf import WafRule, waf_allow
 legacy_web_chat_sunset = sunset(LEGACY_WEB_CHAT.sunset_at, successor_url=LEGACY_WEB_CHAT.successor_url)
 
 
-class ExperimentVersionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class ExperimentVersionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = Experiment
     table_class = ExperimentVersionsTable
     template_name = "experiments/experiment_version_table.html"

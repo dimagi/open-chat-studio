@@ -209,7 +209,7 @@ class ParticipantHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templa
     template_name = "generic/object_home.html"
     permission_required = "experiments.view_participant"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         table_url = reverse("participants:participant_table", kwargs={"team_slug": team_slug})
         filter_context = get_filter_context_data(
             self.request.team,
@@ -285,7 +285,7 @@ class CreateParticipant(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Crea
         )
 
 
-class ParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class ParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = Participant
     table_class = ParticipantTable
     template_name = "table/single_table.html"

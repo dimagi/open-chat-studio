@@ -280,7 +280,7 @@ class ConsentForm(BaseTeamModel, VersionsMixin):
         self.experiments.update(consent_form_id=Subquery(consent_form_id), audit_action=AuditAction.AUDIT)
         return True
 
-    def create_new_version(self, save=True):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, save=True):  # ty: ignore[incompatible-method-override]
         new_version = super().create_new_version(save=False)
         new_version.is_default = False
         new_version.save()
@@ -900,7 +900,7 @@ class Experiment(BaseTeamModel, VersionsMixin):
         cls.objects.get_all().filter(id=experiment_id).update(create_version_task_id="", audit_action=AuditAction.AUDIT)
 
     @transaction.atomic()
-    def create_new_version(  # ty: ignore[invalid-method-override]
+    def create_new_version(  # ty: ignore[incompatible-method-override]
         self,
         version_description: str | None = None,
         make_default: bool = False,

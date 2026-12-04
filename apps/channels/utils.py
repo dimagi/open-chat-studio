@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core.cache import cache
-from django.core.validators import validate_domain_name  # ty: ignore[unresolved-import]
+from django.core.validators import validate_domain_name  # ty: ignore[missing-module-member]
 
 from apps.channels.exceptions import ExperimentChannelException
 from apps.channels.models import ChannelPlatform, ExperimentChannel
