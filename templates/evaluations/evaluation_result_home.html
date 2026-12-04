@@ -245,15 +245,16 @@
         (function () {
           function readOverrides(storageKey) {
             try {
-              return JSON.parse(localStorage.getItem(storageKey)) || {};
+              const stored = JSON.parse(localStorage.getItem(storageKey));
+              return stored && typeof stored === 'object' ? stored : {};
             } catch (e) {
               return {};
             }
           }
 
           function appendOverrides(params, overrides) {
-            (overrides.show || []).forEach(function (key) { params.append('show', key); });
-            (overrides.hide || []).forEach(function (key) { params.append('hide', key); });
+            (Array.isArray(overrides.show) ? overrides.show : []).forEach(function (key) { params.append('show', key); });
+            (Array.isArray(overrides.hide) ? overrides.hide : []).forEach(function (key) { params.append('hide', key); });
           }
 
           window.applyEvalResultColumns = function (form, reset) {
