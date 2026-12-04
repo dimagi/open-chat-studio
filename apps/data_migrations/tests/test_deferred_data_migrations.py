@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from apps.data_migrations.models import DeferredDataMigration
 from apps.data_migrations.services import run_deferred_data_migrations
-from apps.data_migrations.signals import run_deferred_data_migrations_after_migrate
+from apps.data_migrations.signals import last_post_migrate_app_label, run_deferred_data_migrations_after_migrate
 from apps.data_migrations.utils.migrations import DeferDataMigration
 
 CALL_COMMAND = "apps.data_migrations.services.call_command"
@@ -29,8 +29,9 @@ def _state_before_deferred_table():
     return MigrationLoader(None).project_state(("data_migrations", "0001_initial"), at_end=True)
 
 
-def _signal(app_label="data_migrations", **kwargs):
+def _signal(app_label=None, **kwargs):
     kwargs.setdefault("apps", global_apps)
+    app_label = app_label or last_post_migrate_app_label()
     app_config = global_apps.get_app_config(app_label)
     run_deferred_data_migrations_after_migrate(sender=app_config, app_config=app_config, using="default", **kwargs)
 
@@ -170,7 +171,7 @@ class TestRunDeferredDataMigrations:
 
 @pytest.mark.django_db()
 class TestPostMigrateReceiver:
-    def test_runs_pending_on_data_migrations_signal(self):
+    def test_runs_pending_on_last_apps_signal(self):
         _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
 
         with patch(CALL_COMMAND) as mock_call:
@@ -181,7 +182,7 @@ class TestPostMigrateReceiver:
     @pytest.mark.parametrize(
         "kwargs",
         [
-            pytest.param({"app_label": "teams"}, id="other-app"),
+            pytest.param({"app_label": "data_migrations"}, id="not-the-last-app"),
             pytest.param({"apps": None}, id="no-migration-state"),
         ],
     )

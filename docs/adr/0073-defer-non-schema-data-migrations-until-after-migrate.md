@@ -19,7 +19,7 @@ Inline runs caused three problems:
 We will record such work during `migrate` and run it once all migrations have been applied:
 
 - A `DeferDataMigration(command, command_options)` operation writes a pending row to a new `DeferredDataMigration` table instead of calling the command.
-- A `post_migrate` receiver, connected once on the `data_migrations` app, runs the pending commands with the current models against the final schema.
+- A `post_migrate` receiver runs the pending commands on the last app's signal, after every other `post_migrate` handler, with the current models against the final schema.
 - A request with the same command and options as a pending one is not recorded again, so the command runs once per `migrate`.
 - Pending commands run in request order, except that a command waits for any pending command named in its `deferred_run_after`; the model notification and removal commands name the model sync.
 - Each command runs in its own transaction, which locks its row and marks it applied.
