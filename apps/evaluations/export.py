@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from django.contrib.postgres.expressions import ArraySubquery
 from django.db.models import F, OuterRef, QuerySet
 
-from apps.evaluations.const import EVALUATION_RUN_FIXED_HEADERS
+from apps.evaluations.const import EVALUATION_RUN_FIXED_HEADERS, GENERATED_CONTEXT_KEY
 from apps.evaluations.errors import ERROR_KEY, GENERATION_ERROR_KEY
 from apps.utils.csv_export import neutralize_csv_formula
 
@@ -85,7 +85,7 @@ def _accumulate_result(row_data: OrderedDict, tags: set, result, include_ids: bo
 
     # Context is the same for every result on a message; updating each time is idempotent.
     for key, value in result.message_context.items():
-        if key != "current_datetime":
+        if key != GENERATED_CONTEXT_KEY:
             row_data[key] = value
 
     if result.output.get(ERROR_KEY):

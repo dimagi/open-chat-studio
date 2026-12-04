@@ -31,13 +31,24 @@ _CONTEXT_FIELD = re.compile(r"^context(?:\.([^.\[]+)|\[([^\]]+)\])")
 
 @dataclass(frozen=True)
 class EvaluatorReads:
-    """The results-table columns and message context keys an evaluator reads."""
+    """The results-table columns and message context keys an evaluator reads.
+
+    `all_context` is set when the evaluator reads the context as a whole rather than by key.
+    """
 
     columns: frozenset[str] = frozenset()
     context_keys: frozenset[str] = frozenset()
+    all_context: bool = False
 
     def __or__(self, other: "EvaluatorReads") -> "EvaluatorReads":
-        return EvaluatorReads(self.columns | other.columns, self.context_keys | other.context_keys)
+        return EvaluatorReads(
+            self.columns | other.columns,
+            self.context_keys | other.context_keys,
+            self.all_context or other.all_context,
+        )
+
+    def reads_context_key(self, key: str) -> bool:
+        return self.all_context or key in self.context_keys
 
 
 def prompt_reads(prompt: str) -> EvaluatorReads | None:
@@ -48,13 +59,16 @@ def prompt_reads(prompt: str) -> EvaluatorReads | None:
         return None
     columns = set()
     context_keys = set()
+    all_context = False
     for field in fields:
         root = re.split(r"[.\[]", field, maxsplit=1)[0]
         if root in _VARIABLE_COLUMNS:
             columns.add(_VARIABLE_COLUMNS[root])
         elif match := _CONTEXT_FIELD.match(field):
             context_keys.add(match.group(1) or match.group(2))
-    return EvaluatorReads(frozenset(columns), frozenset(context_keys))
+        elif root == "context":
+            all_context = True
+    return EvaluatorReads(frozenset(columns), frozenset(context_keys), all_context)
 
 
 def python_code_reads(code: str) -> EvaluatorReads | None:
@@ -70,35 +84,40 @@ def python_code_reads(code: str) -> EvaluatorReads | None:
 
     columns = set()
     context_keys = set()
+    keyed_context_names = set()
+    context_names = []
     for node in ast.walk(main):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in _VARIABLE_COLUMNS:
-            columns.add(_VARIABLE_COLUMNS[node.id])
-        elif key := _context_key_access(node):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id in _VARIABLE_COLUMNS:
+                columns.add(_VARIABLE_COLUMNS[node.id])
+            elif node.id == "context":
+                context_names.append(node)
+        elif access := _context_key_access(node):
+            name, key = access
+            keyed_context_names.add(id(name))
             context_keys.add(key)
-    return EvaluatorReads(frozenset(columns), frozenset(context_keys))
+    all_context = any(id(name) not in keyed_context_names for name in context_names)
+    return EvaluatorReads(frozenset(columns), frozenset(context_keys), all_context)
 
 
-def _context_key_access(node: ast.AST) -> str | None:
-    """The key of a ``context["key"]`` or ``context.get("key")`` expression."""
-    if isinstance(node, ast.Subscript) and _is_context(node.value):
-        key = node.slice
+def _context_key_access(node: ast.AST) -> tuple[ast.Name, str] | None:
+    """The ``context`` name and constant key of a ``context["key"]`` or ``context.get("key")`` expression."""
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "context":
+        name, key = node.value, node.slice
     elif (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "get"
-        and _is_context(node.func.value)
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "context"
         and node.args
     ):
-        key = node.args[0]
+        name, key = node.func.value, node.args[0]
     else:
         return None
     if isinstance(key, ast.Constant) and isinstance(key.value, str):
-        return key.value
+        return name, key.value
     return None
-
-
-def _is_context(node: ast.AST) -> bool:
-    return isinstance(node, ast.Name) and node.id == "context"
 
 
 def evaluator_reads(evaluator: "Evaluator") -> EvaluatorReads | None:

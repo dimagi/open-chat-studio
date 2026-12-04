@@ -32,7 +32,7 @@ from apps.cost_tracking.services.reporting import (
     evaluation_run_costs,
 )
 from apps.evaluations.breadcrumbs import config_runs_label, evaluations_crumbs, run_label
-from apps.evaluations.const import EVALUATION_RUN_FIXED_HEADERS, FAILED_FILTER_PARAM
+from apps.evaluations.const import EVALUATION_RUN_FIXED_HEADERS, FAILED_FILTER_PARAM, GENERATED_CONTEXT_KEY
 from apps.evaluations.errors import is_failed_output, message_errors
 from apps.evaluations.exceptions import InFlightRunsError, NoActiveEvaluatorsError
 from apps.evaluations.export import (
@@ -645,7 +645,7 @@ class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMix
         keys = {}
         for result in self._results:
             for key in result.message_context:
-                if key != "current_datetime" and key not in reserved:
+                if key != GENERATED_CONTEXT_KEY and key not in reserved:
                     keys[key] = f"context.{key}"
         return keys
 
@@ -665,9 +665,9 @@ class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMix
             candidates += [
                 (key, key, key in reads.columns)
                 for key in (DATASET_INPUT, DATASET_OUTPUT, GENERATED_RESPONSE)
-                if any(row.get(key) for row in self._all_rows)
+                if key in reads.columns or any(row.get(key) for row in self._all_rows)
             ]
-        candidates += [(key, label, key in reads.context_keys) for key, label in self.context_columns.items()]
+        candidates += [(key, label, reads.reads_context_key(key)) for key, label in self.context_columns.items()]
         candidates += [(key, label, True) for key, label in self.dynamic_columns]
         candidates.append(("Cost", "Cost", True))
 

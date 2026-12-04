@@ -23,34 +23,27 @@ from apps.utils.factories.evaluations import (
 from apps.utils.factories.experiment import ExperimentSessionFactory
 
 
-def _sentiment_result(run, evaluator, *, sentiment):
+def _evaluator_result(run, evaluator, result, *, context=None, generated_response="hi"):
     output = EvaluatorResult(
         message={
             "input": {"content": "hi", "role": "human"},
             "output": {"content": "hi", "role": "ai"},
-            "context": {},
+            "context": context or {},
             "history": [],
             "metadata": {},
         },
-        result={"sentiment": sentiment},
-        generated_response="hi",
+        result=result,
+        generated_response=generated_response,
     ).model_dump()
     return EvaluationResultFactory.create(output=output, team=run.team, run=run, evaluator=evaluator)
+
+
+def _sentiment_result(run, evaluator, *, sentiment):
+    return _evaluator_result(run, evaluator, {"sentiment": sentiment})
 
 
 def _acceptability_result(run, evaluator, *, acceptable):
-    output = EvaluatorResult(
-        message={
-            "input": {"content": "hi", "role": "human"},
-            "output": {"content": "hi", "role": "ai"},
-            "context": {},
-            "history": [],
-            "metadata": {},
-        },
-        result={"acceptability": "Acceptable" if acceptable else "Unacceptable"},
-        generated_response="hi",
-    ).model_dump()
-    return EvaluationResultFactory.create(output=output, team=run.team, run=run, evaluator=evaluator)
+    return _evaluator_result(run, evaluator, {"acceptability": "Acceptable" if acceptable else "Unacceptable"})
 
 
 class TestBuildResultFilterPills:
@@ -408,32 +401,23 @@ class TestResultsTableSessionMode:
         assert "assistant: hello!" in response.content.decode()
 
 
-def _judge_result(run, evaluator, *, context=None):
-    output = EvaluatorResult(
-        message={
-            "input": {"content": "the question", "role": "human"},
-            "output": {"content": "the expected answer", "role": "ai"},
-            "context": context or {},
-            "history": [],
-            "metadata": {},
-        },
-        result={"sentiment": "positive", "score": 5},
-        generated_response="the generated answer",
-    ).model_dump()
-    return EvaluationResultFactory.create(output=output, team=run.team, run=run, evaluator=evaluator)
-
-
 @pytest.mark.django_db()
 class TestResultsTableColumnChoice:
     """Message-data columns default to what the evaluators read; `show`/`hide` override that."""
 
-    def _get(self, client, team, prompt, *, context=None, query=""):
+    def _get(self, client, team, prompt, *, context=None, generated_response="hi", query=""):
         evaluator = EvaluatorFactory.create(team=team, name="Judge")
         evaluator.params = {**evaluator.params, "prompt": prompt}
         evaluator.save()
         config = EvaluationConfigFactory.create(team=team, evaluators=[evaluator])
         run = EvaluationRunFactory.create(team=team, config=config, evaluator_ids=[evaluator.id])
-        _judge_result(run, evaluator, context=context)
+        _evaluator_result(
+            run,
+            evaluator,
+            {"sentiment": "positive", "score": 5},
+            context=context,
+            generated_response=generated_response,
+        )
         client.force_login(team.members.first())
         url = reverse("evaluations:evaluation_results_table", args=[team.slug, config.id, run.id])
         return client.get(f"{url}{query}")
@@ -496,3 +480,27 @@ class TestResultsTableColumnChoice:
         )
 
         assert response.context["column_picker_params"] == ("filter_field=sentiment+%28Judge%29&filter_value=positive")
+
+    def test_whole_context_read_shows_every_context_key(self, client, team_with_users):
+        response = self._get(client, team_with_users, "{context}", context={"topic": "billing", "locale": "en"})
+
+        columns = list(response.context["table"].columns.columns)
+        assert "topic" in columns
+        assert "locale" in columns
+
+    def test_read_column_is_offered_even_when_every_value_is_empty(self, client, team_with_users):
+        response = self._get(client, team_with_users, "{generated_response}", generated_response="")
+
+        assert "Generated Response" in list(response.context["table"].columns.columns)
+
+    def test_all_pill_keeps_column_overrides(self, client, team_with_users):
+        response = self._get(
+            client,
+            team_with_users,
+            "{generated_response}",
+            query="?filter_field=sentiment+%28Judge%29&filter_value=positive&hide=Cost",
+        )
+
+        all_pill = response.context["filter_pills"][0]
+        assert all_pill.label == "All"
+        assert 'hx-get="' + response.request["PATH_INFO"] + '?hide=Cost"' in response.content.decode()

@@ -29,6 +29,7 @@ from apps.evaluations.result_columns import (
             EvaluatorReads(context_keys=frozenset({"topic", "locale"})),
             id="context-keys",
         ),
+        pytest.param("{context}", EvaluatorReads(all_context=True), id="whole-context"),
         pytest.param("{participant_data.name} {span.output}", EvaluatorReads(), id="no-table-columns"),
         pytest.param("literal {{input}}", EvaluatorReads(), id="escaped-braces"),
     ],
@@ -61,6 +62,19 @@ def test_malformed_prompt_is_unknown():
             "    return {'topic': context['topic'], 'locale': context.get('locale')}\n",
             EvaluatorReads(context_keys=frozenset({"topic", "locale"})),
             id="context-keys",
+        ),
+        pytest.param(
+            "def main(input, output, context, full_history, generated_response, **kwargs):\n"
+            "    return {'topic': context['topic'], 'n': len(context)}\n",
+            EvaluatorReads(context_keys=frozenset({"topic"}), all_context=True),
+            id="whole-context",
+        ),
+        pytest.param(
+            "def main(input, output, context, full_history, generated_response, **kwargs):\n"
+            "    key = 'topic'\n"
+            "    return {'topic': context.get(key)}\n",
+            EvaluatorReads(all_context=True),
+            id="context-by-variable-key",
         ),
     ],
 )
