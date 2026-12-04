@@ -1,3 +1,4 @@
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
@@ -167,6 +168,27 @@ class TestRunDeferredDataMigrations:
             call_command("custom_migrations", "run_pending")
 
         mock_call.assert_called_once_with("notify_deprecated_models", force=True)
+
+    def test_pending_command_lists_only_pending_requests(self):
+        _apply(DeferDataMigration("sync_llm_models"))
+        with patch(CALL_COMMAND):
+            run_deferred_data_migrations()
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+
+        out = StringIO()
+        call_command("custom_migrations", "pending", stdout=out)
+
+        output = out.getvalue()
+        assert "notify_deprecated_models" in output
+        assert "service_providers" in output
+        assert "{'force': True}" in output
+        assert "sync_llm_models" not in output
+
+    def test_pending_command_without_pending_requests(self):
+        out = StringIO()
+        call_command("custom_migrations", "pending", stdout=out)
+
+        assert "No deferred data migrations are pending" in out.getvalue()
 
 
 @pytest.mark.django_db()
