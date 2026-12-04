@@ -1,12 +1,13 @@
 from contextlib import ContextDecorator, ExitStack
 
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.db import transaction
 from django.db.migrations.operations import base as migration_ops_base
 from django.db.migrations.operations.base import OperationCategory
 from django.utils import timezone
 
-from apps.data_migrations.models import CustomMigration
+from apps.data_migrations.models import CustomMigration, DeferredDataMigration
 
 
 class RunDataMigration(migration_ops_base.Operation):
@@ -61,6 +62,66 @@ class RunDataMigration(migration_ops_base.Operation):
             [self.command_name],
             kwargs,
         )
+
+
+class DeferDataMigration(RunDataMigration):
+    """
+    Record a request to run a data migration management command once ``migrate`` has finished.
+
+    The command runs from the ``post_migrate`` signal (``run_deferred_data_migrations``), so it uses
+    the current models against the fully migrated schema rather than the schema at this point in the
+    migration graph. A request that matches one already pending (same command and options) is not
+    recorded again, so the command runs once per ``migrate`` however many migrations ask for it.
+
+    Use it for commands that act on data but are not part of a schema change, such as notifications
+    or removing deprecated LLM models. A backfill that a later migration relies on still needs
+    ``RunDataMigration``.
+
+    The migration must depend on ``("data_migrations", "0002_deferreddatamigration")``.
+
+    Example:
+        operations = [
+            DeferDataMigration("notify_deprecated_models", command_options={"force": True}),
+        ]
+    """
+
+    def database_forwards(self, app_label, schema_editor, from_state, to_state):
+        try:
+            model = to_state.apps.get_model("data_migrations", "DeferredDataMigration")
+        except LookupError:
+            raise ImproperlyConfigured(
+                f"A migration in '{app_label}' uses DeferDataMigration('{self.command_name}') but does not "
+                "depend on ('data_migrations', '0002_deferreddatamigration')."
+            ) from None
+
+        queryset = model.objects.using(schema_editor.connection.alias)
+        pending = queryset.filter(
+            applied_at__isnull=True, command_name=self.command_name, command_options=self.command_options
+        )
+        if not pending.exists():
+            queryset.create(
+                command_name=self.command_name, command_options=self.command_options, requested_by=app_label
+            )
+
+    def describe(self):
+        return f"Defer until after migrate: {super().describe()}"
+
+
+def run_deferred_data_migrations(stdout=None) -> int:
+    """
+    Run each pending deferred data migration in the order it was requested, marking it applied.
+
+    Stops at the first command that raises, leaving it and the later requests pending so the next
+    ``migrate`` (or ``custom_migrations run_pending``) retries them. Returns the number of commands run.
+    """
+    count = 0
+    for deferred in DeferredDataMigration.objects.filter(applied_at__isnull=True).order_by("requested_at", "id"):
+        if stdout:
+            stdout.write(f"Running deferred data migration: {deferred.command_name}")
+        call_command(deferred.command_name, **deferred.command_options)
+        DeferredDataMigration.objects.filter(id=deferred.id).update(applied_at=timezone.now())
+        count += 1
+    return count
 
 
 def is_migration_applied(name: str) -> bool:

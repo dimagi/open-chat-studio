@@ -1,0 +1,140 @@
+from types import SimpleNamespace
+from unittest.mock import call, patch
+
+import pytest
+from django.apps import apps as global_apps
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management import call_command
+from django.db import connection
+from django.db.migrations.loader import MigrationLoader
+
+from apps.data_migrations.models import DeferredDataMigration
+from apps.data_migrations.signals import run_deferred_data_migrations_after_migrate
+from apps.data_migrations.utils.migrations import DeferDataMigration, run_deferred_data_migrations
+
+CALL_COMMAND = "apps.data_migrations.utils.migrations.call_command"
+
+
+def _apply(operation, app_label="service_providers", state=None):
+    if state is None:
+        state = MigrationLoader(connection).project_state()
+    operation.database_forwards(app_label, SimpleNamespace(connection=connection), state, state)
+
+
+def _signal(app_label="data_migrations", **kwargs):
+    kwargs.setdefault("apps", global_apps)
+    app_config = global_apps.get_app_config(app_label)
+    run_deferred_data_migrations_after_migrate(sender=app_config, app_config=app_config, using="default", **kwargs)
+
+
+@pytest.mark.django_db()
+class TestDeferDataMigration:
+    def test_records_pending_request_without_running(self):
+        with patch(CALL_COMMAND) as mock_call:
+            _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+
+        mock_call.assert_not_called()
+        pending = DeferredDataMigration.objects.filter(applied_at__isnull=True).get()
+        assert pending.command_name == "notify_deprecated_models"
+        assert pending.command_options == {"force": True}
+        assert pending.applied_at is None
+        assert pending.requested_by == "service_providers"
+
+    def test_identical_pending_request_is_recorded_once(self):
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}), "bot_channels")
+
+        assert DeferredDataMigration.objects.filter(applied_at__isnull=True).count() == 1
+
+    def test_requests_with_different_options_are_kept_apart(self):
+        _apply(DeferDataMigration("notify_widget_version_release", command_options={"widget_version": "1.0.0"}))
+        _apply(DeferDataMigration("notify_widget_version_release", command_options={"widget_version": "1.1.0"}))
+
+        assert DeferredDataMigration.objects.filter(applied_at__isnull=True).count() == 2
+
+    def test_request_after_previous_run_is_recorded_again(self):
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+        with patch(CALL_COMMAND):
+            run_deferred_data_migrations()
+
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+
+        assert DeferredDataMigration.objects.filter(applied_at__isnull=True).count() == 1
+
+    def test_state_without_deferred_columns_raises(self):
+        state = MigrationLoader(connection).project_state(("data_migrations", "0001_initial"), at_end=True)
+        with pytest.raises(ImproperlyConfigured, match="0002_deferreddatamigration"):
+            _apply(DeferDataMigration("notify_deprecated_models"), state=state)
+
+
+@pytest.mark.django_db()
+class TestRunDeferredDataMigrations:
+    def test_runs_pending_in_request_order_and_marks_applied(self):
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+        _apply(DeferDataMigration("remove_deprecated_models", command_options={"force": True}))
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+
+        with patch(CALL_COMMAND) as mock_call:
+            assert run_deferred_data_migrations() == 2
+
+        assert mock_call.call_args_list == [
+            call("notify_deprecated_models", force=True),
+            call("remove_deprecated_models", force=True),
+        ]
+        assert not DeferredDataMigration.objects.filter(applied_at__isnull=True).exists()
+
+    def test_failure_leaves_failed_and_later_requests_pending(self):
+        _apply(DeferDataMigration("notify_deprecated_models"))
+        _apply(DeferDataMigration("remove_deprecated_models"))
+
+        with patch(CALL_COMMAND, side_effect=RuntimeError("boom")), pytest.raises(RuntimeError):
+            run_deferred_data_migrations()
+
+        pending = DeferredDataMigration.objects.filter(applied_at__isnull=True)
+        assert set(pending.values_list("command_name", flat=True)) == {
+            "notify_deprecated_models",
+            "remove_deprecated_models",
+        }
+
+    def test_run_pending_command(self):
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+
+        with patch(CALL_COMMAND) as mock_call:
+            call_command("custom_migrations", "run_pending")
+
+        mock_call.assert_called_once_with("notify_deprecated_models", force=True)
+
+
+@pytest.mark.django_db()
+class TestPostMigrateReceiver:
+    def test_runs_pending_on_data_migrations_signal(self):
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+
+        with patch(CALL_COMMAND) as mock_call:
+            _signal()
+
+        mock_call.assert_called_once_with("notify_deprecated_models", force=True)
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            pytest.param({"app_label": "teams"}, id="other-app"),
+            pytest.param({"apps": None}, id="no-migration-state"),
+        ],
+    )
+    def test_ignores_signal(self, kwargs):
+        _apply(DeferDataMigration("notify_deprecated_models"))
+
+        with patch(CALL_COMMAND) as mock_call:
+            _signal(**kwargs)
+
+        mock_call.assert_not_called()
+
+    def test_ignores_state_before_deferred_columns(self):
+        _apply(DeferDataMigration("notify_deprecated_models"))
+        state = MigrationLoader(connection).project_state(("data_migrations", "0001_initial"), at_end=True)
+
+        with patch(CALL_COMMAND) as mock_call:
+            _signal(apps=state.apps)
+
+        mock_call.assert_not_called()
