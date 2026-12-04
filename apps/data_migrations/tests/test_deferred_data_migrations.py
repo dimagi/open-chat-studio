@@ -6,6 +6,7 @@ import pytest
 from django.apps import apps as global_apps
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
+from django.core.management.sql import emit_post_migrate_signal
 from django.db import connection
 from django.db.migrations.loader import MigrationLoader
 from django.utils import timezone
@@ -198,6 +199,14 @@ class TestPostMigrateReceiver:
 
         with patch(CALL_COMMAND) as mock_call:
             _signal()
+
+        mock_call.assert_called_once_with("notify_deprecated_models", force=True)
+
+    def test_runs_pending_when_django_emits_post_migrate(self):
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+
+        with patch(CALL_COMMAND) as mock_call:
+            emit_post_migrate_signal(verbosity=0, interactive=False, db="default", apps=global_apps, plan=[])
 
         mock_call.assert_called_once_with("notify_deprecated_models", force=True)
 
