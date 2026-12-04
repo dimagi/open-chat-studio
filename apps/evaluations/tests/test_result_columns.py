@@ -9,7 +9,6 @@ from apps.evaluations.result_columns import (
     EvaluatorReads,
     evaluators_reads,
     prompt_reads,
-    python_code_reads,
 )
 
 
@@ -42,60 +41,17 @@ def test_malformed_prompt_is_unknown():
 
 
 @pytest.mark.parametrize(
-    ("code", "expected"),
+    "unreadable",
     [
+        pytest.param(Evaluator(type="LlmEvaluator", params={}), id="llm-without-prompt"),
         pytest.param(
-            "def main(input, output, context, full_history, generated_response, **kwargs):\n"
-            "    return {'length': len(generated_response)}\n",
-            EvaluatorReads(frozenset({GENERATED_RESPONSE})),
-            id="generated-only",
-        ),
-        pytest.param(
-            "def main(input, output, context, full_history, generated_response, **kwargs):\n"
-            "    return {'same': input['content'] == output['content']}\n",
-            EvaluatorReads(frozenset({DATASET_INPUT, DATASET_OUTPUT})),
-            id="input-and-output",
-        ),
-        pytest.param(
-            "def main(input, output, context, full_history, generated_response, **kwargs):\n"
-            "    return {'topic': context['topic'], 'locale': context.get('locale')}\n",
-            EvaluatorReads(context_keys=frozenset({"topic", "locale"})),
-            id="context-keys",
-        ),
-        pytest.param(
-            "def main(input, output, context, full_history, generated_response, **kwargs):\n"
-            "    return {'topic': context['topic'], 'n': len(context)}\n",
-            EvaluatorReads(context_keys=frozenset({"topic"}), all_context=True),
-            id="whole-context",
-        ),
-        pytest.param(
-            "def main(input, output, context, full_history, generated_response, **kwargs):\n"
-            "    key = 'topic'\n"
-            "    return {'topic': context.get(key)}\n",
-            EvaluatorReads(all_context=True),
-            id="context-by-variable-key",
+            Evaluator(type="PythonEvaluator", params={"code": "def main(input, **kwargs):\n    return {}\n"}),
+            id="python",
         ),
     ],
 )
-def test_python_code_reads(code, expected):
-    assert python_code_reads(code) == expected
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        pytest.param("def main(:\n", id="syntax-error"),
-        pytest.param("def other(input):\n    return {}\n", id="no-main"),
-        pytest.param("def main(input):\n    return " + "-" * 200_000 + "1\n", id="too-deeply-nested"),
-    ],
-)
-def test_unreadable_python_code_is_unknown(code):
-    assert python_code_reads(code) is None
-
-
-def test_evaluators_reads_falls_back_for_unknown_evaluators():
+def test_evaluators_reads_falls_back_for_unknown_evaluators(unreadable):
     readable = Evaluator(type="LlmEvaluator", params={"prompt": "{output.content} {context.topic}"})
-    unreadable = Evaluator(type="LlmEvaluator", params={})
 
     reads = evaluators_reads([readable, unreadable])
 

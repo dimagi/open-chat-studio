@@ -1,6 +1,5 @@
-"""Which message data the results table shows by default, inferred from what each evaluator reads."""
+"""Which message data the results table shows by default, inferred from the variables LLM evaluator prompts use."""
 
-import ast
 import re
 from dataclasses import dataclass
 from string import Formatter
@@ -15,14 +14,14 @@ GENERATED_RESPONSE = "Generated Response"
 SESSION_PREVIEW = "Session Preview"
 LINKS = "Links"
 
-# Prompt variable / Python argument -> the results table column showing that data.
+# Prompt variable -> the results table column showing that data.
 _VARIABLE_COLUMNS = {
     "input": DATASET_INPUT,
     "output": DATASET_OUTPUT,
     "generated_response": GENERATED_RESPONSE,
 }
 
-# Shown for an evaluator whose reads cannot be worked out.
+# Shown for an evaluator whose reads cannot be worked out, including every Python evaluator.
 FALLBACK_COLUMNS = frozenset({DATASET_INPUT, GENERATED_RESPONSE})
 
 _CONTEXT_FIELD = re.compile(r"^context(?:\.([^.\[]+)|\[([^\]]+)\])")
@@ -70,63 +69,11 @@ def prompt_reads(prompt: str) -> EvaluatorReads | None:
     return EvaluatorReads(frozenset(columns), frozenset(context_keys), all_context)
 
 
-def python_code_reads(code: str) -> EvaluatorReads | None:
-    """What a Python evaluator's ``main`` function reads of its arguments; None if it cannot be parsed."""
-    try:
-        tree = ast.parse(code)
-    # Deeply nested code exhausts the parser rather than raising a SyntaxError.
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
-    functions = (node for node in tree.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef))
-    main = next((node for node in functions if node.name == "main"), None)
-    if main is None:
-        return None
-
-    columns = set()
-    context_keys = set()
-    keyed_context_names = set()
-    context_names = []
-    for node in ast.walk(main):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-            if node.id in _VARIABLE_COLUMNS:
-                columns.add(_VARIABLE_COLUMNS[node.id])
-            elif node.id == "context":
-                context_names.append(node)
-        elif access := _context_key_access(node):
-            name, key = access
-            keyed_context_names.add(id(name))
-            context_keys.add(key)
-    all_context = any(id(name) not in keyed_context_names for name in context_names)
-    return EvaluatorReads(frozenset(columns), frozenset(context_keys), all_context)
-
-
-def _context_key_access(node: ast.AST) -> tuple[ast.Name, str] | None:
-    """The ``context`` name and constant key of a ``context["key"]`` or ``context.get("key")`` expression."""
-    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id == "context":
-        name, key = node.value, node.slice
-    elif (
-        isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "get"
-        and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "context"
-        and node.args
-    ):
-        name, key = node.func.value, node.args[0]
-    else:
-        return None
-    if isinstance(key, ast.Constant) and isinstance(key.value, str):
-        return name, key.value
-    return None
-
-
 def evaluator_reads(evaluator: "Evaluator") -> EvaluatorReads | None:
     """What *evaluator* reads of each message, or None when that cannot be worked out."""
     params = evaluator.params or {}
     if evaluator.type == "LlmEvaluator" and isinstance(params.get("prompt"), str):
         return prompt_reads(params["prompt"])
-    if evaluator.type == "PythonEvaluator" and isinstance(params.get("code"), str):
-        return python_code_reads(params["code"])
     return None
 
 
