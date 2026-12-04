@@ -553,6 +553,7 @@
                    x-model="params.span_name"
                    :placeholder="spanCopy().placeholder"
                    :required="isSpanSelected()"
+                   @invalid="$el.closest('details').open = true"
                    class="input input-bordered w-full">
             <small class="form-text text-muted" x-text="spanCopy().nameHelp"></small>
           </div>
