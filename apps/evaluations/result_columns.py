@@ -75,7 +75,8 @@ def python_code_reads(code: str) -> EvaluatorReads | None:
     """What a Python evaluator's ``main`` function reads of its arguments; None if it cannot be parsed."""
     try:
         tree = ast.parse(code)
-    except SyntaxError:
+    # Deeply nested code exhausts the parser rather than raising a SyntaxError.
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     functions = (node for node in tree.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef))
     main = next((node for node in functions if node.name == "main"), None)

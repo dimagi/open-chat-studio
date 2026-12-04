@@ -87,6 +87,7 @@ def test_python_code_reads(code, expected):
     [
         pytest.param("def main(:\n", id="syntax-error"),
         pytest.param("def other(input):\n    return {}\n", id="no-main"),
+        pytest.param("def main(input):\n    return " + "-" * 200_000 + "1\n", id="too-deeply-nested"),
     ],
 )
 def test_unreadable_python_code_is_unknown(code):
