@@ -231,10 +231,9 @@ jobs:
             reach production.
 
             Read `docs/developer_guides/managing_models.md` and follow it. It is
-            the authority on what the migration contains and on stripping
-            `llm_model_migration()` from the earlier migrations that still call
-            it. One migration covers the run, whatever mix of registering,
-            deprecating and deleting it did.
+            the authority on what the migration contains. Leave earlier
+            migrations as they are. One migration covers the run, whatever mix
+            of registering, deprecating and deleting it did.
 
             ## 5. Check the script's work
 
@@ -283,7 +282,7 @@ jobs:
               text:
               ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
             - Check "The migrations are backwards compatible" only when the PR
-              registers models and changes rates, since `llm_model_migration()`
+              registers models and changes rates, since `sync_llm_models`
               just seeds rows and `load_ai_pricing` supersedes by time. A
               deletion leaves it unchecked: `remove_deprecated_models` drops the
               `LlmProviderModel` row while the previous release still serves it.

@@ -80,8 +80,8 @@ class Migration(migrations.Migration):
 
 The operation does not call the command. It records a pending `DeferredDataMigration` row, and a `post_migrate` receiver (`apps/data_migrations/signals.py`) runs the pending commands once `migrate` has applied every migration, so they run with the current models against the final schema.
 
-* **Deduplication:** a request with the same command name and options as one already pending is not recorded again, so the command runs once per `migrate` however many migrations ask for it. Requests with different options (for example two widget versions) each run.
-* **Order:** pending commands run in the order they were requested.
+* **Deduplication:** a request with the same command name and options as one already pending replaces it, so the command runs once per `migrate` however many migrations ask for it. Earlier migrations that request the same command do not need to be edited. Requests with different options (for example two widget versions) each run.
+* **Order:** pending commands run in the order they were requested, and a repeated request takes the position of the latest one. If an older migration in the deploy requests `notify_deprecated_models` and a newer one requests `sync_llm_models` then `notify_deprecated_models`, the sync runs first.
 * **Failures:** if a command raises, `migrate` fails and that command and every later request stay pending. The next `migrate` retries them, or run them by hand with `python manage.py custom_migrations run_pending`.
 * **Transactions:** each command runs in its own transaction, which also marks it applied and locks its row, so two processes cannot run the same request. A command that fails is rolled back, but side effects outside the database (such as emails already sent) are not, and the command runs again on the retry.
 * **Dependency:** the migration must depend on `("data_migrations", "0002_deferreddatamigration")`, or the operation raises `ImproperlyConfigured`.

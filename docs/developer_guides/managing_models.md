@@ -51,33 +51,26 @@ Import the parameters class at the top of the file if you created a new one.
 ```python
 from django.db import migrations
 
-from apps.service_providers.migration_utils import llm_model_migration
+from apps.data_migrations.utils.migrations import DeferDataMigration
 
 
 class Migration(migrations.Migration):
     dependencies = [
         ("service_providers", "0052_previous_migration"),
+        ("data_migrations", "0002_deferreddatamigration"),
     ]
 
     operations = [
         # Seeds the new model into LlmProviderModel for all teams
-        llm_model_migration(),
+        DeferDataMigration("sync_llm_models"),
     ]
 ```
 
-### Step 4: Remove `llm_model_migration()` from previous migrations
+`DeferDataMigration` records the request and the `sync_llm_models` command runs once after `migrate` has finished, with the current models against the final schema. Earlier migrations that request the same sync, or `notify_deprecated_models` / `remove_deprecated_models`, can stay as they are: a deploy runs each command once, in the order the newest migration asks for them. See [Deferred data migrations](custom_migrations.md#deferred-data-migrations).
 
-`llm_model_migration()` re-syncs the entire model list each time it runs. It should only run **once per deployment** — in the newest migration. Strip it from all earlier migrations that still call it:
+Older migrations call `llm_model_migration()`, which runs the sync inline against the historical models. Use `DeferDataMigration("sync_llm_models")` in new migrations.
 
-```bash
-grep -rl "llm_model_migration" apps/service_providers/migrations/
-```
-
-For each migration in that list (except your new one), remove the call and its import, leaving `operations = []` if nothing else remains.
-
-`notify_deprecated_models` and `remove_deprecated_models` do not need stripping when they are added with `DeferDataMigration`: each is recorded as a pending request and runs once after `migrate` finishes, however many migrations in the deploy ask for it. See [Deferred data migrations](custom_migrations.md#deferred-data-migrations).
-
-### Step 5: Seed pricing for the model
+### Step 4: Seed pricing for the model
 
 Registering a model does not give it a price. Add pricing rows for the new model to the seed file `apps/cost_tracking/seed_data/llm_pricing.json`, then apply them with `load_ai_pricing` via the `load_pricing_data()` helper. This can go in the **same migration** that seeds the model (Step 3):
 
@@ -85,22 +78,23 @@ Registering a model does not give it a price. Add pricing rows for the new model
 from django.db import migrations
 
 from apps.cost_tracking.migration_utils import load_pricing_data
-from apps.service_providers.migration_utils import llm_model_migration
+from apps.data_migrations.utils.migrations import DeferDataMigration
 
 
 class Migration(migrations.Migration):
     dependencies = [
         ("service_providers", "0061_previous_migration"),
         ("cost_tracking", "0001_initial"),  # required so the PricingRule table exists
+        ("data_migrations", "0002_deferreddatamigration"),
     ]
 
     operations = [
-        llm_model_migration(),
+        DeferDataMigration("sync_llm_models"),
         load_pricing_data(),
     ]
 ```
 
-`load_ai_pricing` is idempotent and supersedes on change, so the **same step applies to pricing changes for existing models** — edit the prices in the seed JSON and add a `load_pricing_data()` migration. Unlike `llm_model_migration()`, it is safe to leave earlier `load_pricing_data()` calls in place; each run only reseeds the current JSON. You can also run it locally after editing the seed file:
+`load_ai_pricing` is idempotent and supersedes on change, so the **same step applies to pricing changes for existing models** — edit the prices in the seed JSON and add a `load_pricing_data()` migration. Earlier `load_pricing_data()` calls can stay in place; each run only reseeds the current JSON. You can also run it locally after editing the seed file:
 
 ```bash
 python manage.py load_ai_pricing
@@ -131,7 +125,6 @@ DEFAULT_LLM_PROVIDER_MODELS = {
 from django.db import migrations
 
 from apps.data_migrations.utils.migrations import DeferDataMigration
-from apps.service_providers.migration_utils import llm_model_migration
 
 
 class Migration(migrations.Migration):
@@ -142,20 +135,13 @@ class Migration(migrations.Migration):
 
     operations = [
         # Update model list (marks deprecated models in DB)
-        llm_model_migration(),
-        # notify affected teams about the deprecation and recommended replacement
-        # (runs after migrate finishes, once per deploy)
+        DeferDataMigration("sync_llm_models"),
+        # Notify affected teams about the deprecation and recommended replacement
         DeferDataMigration("notify_deprecated_models", command_options={"force": True}),
     ]
 ```
 
-### Step 3: Remove `llm_model_migration()` from all previous migrations
-
-Same rule as when adding — `llm_model_migration()` should only run once per deployment. Find and strip it from earlier migrations:
-
-```bash
-grep -rl "llm_model_migration" apps/service_providers/migrations/
-```
+Both commands run after `migrate` finishes, in this order, once per deploy.
 
 ---
 
@@ -194,7 +180,6 @@ In `apps/service_providers/llm_service/default_models.py`:
 from django.db import migrations
 
 from apps.data_migrations.utils.migrations import DeferDataMigration
-from apps.service_providers.migration_utils import llm_model_migration
 
 
 class Migration(migrations.Migration):
@@ -205,16 +190,13 @@ class Migration(migrations.Migration):
 
     operations = [
         # Update model list
-        llm_model_migration(),
+        DeferDataMigration("sync_llm_models"),
         # Clean up references and notify teams
-        # (runs after migrate finishes, once per deploy)
         DeferDataMigration("remove_deprecated_models", command_options={"force": True}),
     ]
 ```
 
-### Step 3: Remove `llm_model_migration()` from all previous migrations
-
-Same as for deprecation — strip `llm_model_migration()` from all earlier migrations except your new one.
+Both commands run after `migrate` finishes, in this order, once per deploy.
 
 ---
 
