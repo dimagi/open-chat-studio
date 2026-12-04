@@ -27,7 +27,7 @@ class NotificationChannelHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin
         }
 
 
-class NotificationChannelTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class NotificationChannelTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
     model = NotificationChannel
     table_class = NotificationChannelTable
     template_name = "table/single_table.html"

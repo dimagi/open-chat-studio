@@ -35,7 +35,7 @@ class LocalIndexManagerMock(LocalIndexManager):
         """Return a fixed set of chunks, so tests control exactly how many embeddings are attempted."""
         return CHUNKS
 
-    def get_embedding_vector(self, text, *, input_type):  # ty: ignore[invalid-method-override]
+    def get_embedding_vector(self, text, *, input_type):
         """Return a constant vector. Distance is irrelevant here; presence in the results is what matters."""
         return [0.1] * settings.EMBEDDING_VECTOR_SIZE
 

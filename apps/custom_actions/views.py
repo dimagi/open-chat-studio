@@ -51,7 +51,7 @@ class CustomActionHome(LoginAndTeamRequiredMixin, TemplateView):
         }
 
 
-class CustomActionTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class CustomActionTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
     model = CustomAction
     table_class = CustomActionTable
     template_name = "table/single_table.html"

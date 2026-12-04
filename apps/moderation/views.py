@@ -42,7 +42,7 @@ def moderation_settings(request, team_slug: str):
     )
 
 
-class DeniedParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class DeniedParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
     """The team's blocked participants."""
 
     permission_required = "experiments.change_participant"

@@ -216,7 +216,7 @@ class FileHome(LoginAndTeamRequiredMixin, TemplateView):
         }
 
 
-class FileTableView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class FileTableView(LoginAndTeamRequiredMixin, SingleTableView):
     model = File
     table_class = FilesTable
     template_name = "table/single_table.html"

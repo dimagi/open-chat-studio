@@ -56,7 +56,7 @@ class EvaluatorHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Template
         }
 
 
-class EvaluatorTableView(PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class EvaluatorTableView(PermissionRequiredMixin, SingleTableView):
     permission_required = "evaluations.view_evaluator"
     model = Evaluator
     table_class = EvaluatorTable

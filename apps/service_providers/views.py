@@ -126,7 +126,7 @@ class ServiceProviderUsagesContentView(ServiceProviderUsagesMixin, django_views.
         )
 
 
-class ServiceProviderTableView(  # ty: ignore[invalid-method-override]
+class ServiceProviderTableView(
     LoginAndTeamRequiredMixin, SingleTableView, ServiceProviderMixin, PermissionRequiredMixin
 ):
     template_name = "table/single_table.html"

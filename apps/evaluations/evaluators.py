@@ -144,7 +144,7 @@ LLM_PROVIDER_FIELDS = ("llm_provider_id", "llm_provider_model_id")
 
 
 class LlmEvaluator(SpanSelectorMixin, LLMResponseMixin, BaseEvaluator):
-    model_config = ConfigDict(evaluator_schema=EvaluatorSchema(label="LLM Evaluator", icon="fa-robot"))  # ty: ignore[invalid-key]
+    model_config = ConfigDict(evaluator_schema=EvaluatorSchema(label="LLM Evaluator", icon="fa-robot"))
 
     prompt: str = Field(
         description=(
@@ -274,7 +274,7 @@ class PythonEvaluator(SpanSelectorMixin, BaseEvaluator, RestrictedPythonExecutio
     """Runs python"""
 
     model_config = ConfigDict(
-        evaluator_schema=EvaluatorSchema(  # ty: ignore[invalid-key]
+        evaluator_schema=EvaluatorSchema(
             label="Python Evaluator",
             icon="fa-solid fa-file-code",
         )

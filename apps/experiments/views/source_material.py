@@ -31,7 +31,7 @@ class SourceMaterialHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Tem
         }
 
 
-class SourceMaterialTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class SourceMaterialTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
     model = SourceMaterial
     table_class = SourceMaterialTable
     template_name = "table/single_table.html"
