@@ -77,8 +77,9 @@ class DeferDataMigration(RunDataMigration):
     or removing deprecated LLM models. A backfill that a later migration relies on still needs
     ``RunDataMigration``.
 
-    The command must be safe to run twice: a crash after it finishes but before it is marked applied
-    leaves it pending, and the next ``migrate`` runs it again.
+    The command runs in a transaction that also marks it applied, so its database changes and the
+    applied mark commit together. Side effects outside the database, such as sent emails, are not rolled
+    back if the command fails, and the command runs again on the next ``migrate``.
 
     The migration must depend on ``("data_migrations", "0002_deferreddatamigration")``.
 
@@ -114,15 +115,28 @@ def run_deferred_data_migrations(stdout=None) -> int:
     """
     Run each pending deferred data migration in the order it was requested, marking it applied.
 
-    Stops at the first command that raises, leaving it and the later requests pending so the next
-    ``migrate`` (or ``custom_migrations run_pending``) retries them. Returns the number of commands run.
+    Each command runs in its own transaction with its row locked, and the row is marked applied in that
+    transaction, so two concurrent callers cannot both run the same request. Stops at the first command
+    that raises, leaving it and the later requests pending so the next ``migrate`` (or
+    ``custom_migrations run_pending``) retries them. Returns the number of commands run.
     """
     count = 0
-    for deferred in DeferredDataMigration.objects.filter(applied_at__isnull=True).order_by("requested_at", "id"):
-        if stdout:
-            stdout.write(f"Running deferred data migration: {deferred.command_name}")
-        call_command(deferred.command_name, **deferred.command_options)
-        DeferredDataMigration.objects.filter(id=deferred.id).update(applied_at=timezone.now())
+    pending_ids = list(
+        DeferredDataMigration.objects.filter(applied_at__isnull=True)
+        .order_by("requested_at", "id")
+        .values_list("id", flat=True)
+    )
+    for pk in pending_ids:
+        with transaction.atomic():
+            # Blocks while another caller holds the row; it is then no longer pending and is skipped.
+            deferred = DeferredDataMigration.objects.select_for_update().filter(id=pk, applied_at__isnull=True).first()
+            if deferred is None:
+                continue
+            if stdout:
+                stdout.write(f"Running deferred data migration: {deferred.command_name}")
+            call_command(deferred.command_name, **deferred.command_options)
+            deferred.applied_at = timezone.now()
+            deferred.save(update_fields=["applied_at"])
         count += 1
     return count
 

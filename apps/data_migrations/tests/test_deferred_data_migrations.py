@@ -7,6 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.db import connection
 from django.db.migrations.loader import MigrationLoader
+from django.utils import timezone
 
 from apps.data_migrations.models import DeferredDataMigration
 from apps.data_migrations.signals import run_deferred_data_migrations_after_migrate
@@ -95,6 +96,20 @@ class TestRunDeferredDataMigrations:
             "notify_deprecated_models",
             "remove_deprecated_models",
         }
+
+    def test_skips_request_applied_by_another_caller(self):
+        _apply(DeferDataMigration("notify_deprecated_models"))
+        _apply(DeferDataMigration("remove_deprecated_models"))
+
+        def mark_other_applied(command_name, **options):
+            DeferredDataMigration.objects.filter(command_name="remove_deprecated_models").update(
+                applied_at=timezone.now()
+            )
+
+        with patch(CALL_COMMAND, side_effect=mark_other_applied) as mock_call:
+            assert run_deferred_data_migrations() == 1
+
+        mock_call.assert_called_once_with("notify_deprecated_models")
 
     def test_run_pending_command(self):
         _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
