@@ -19,8 +19,9 @@ Inline runs caused three problems:
 We will record such work during `migrate` and run it once all migrations have been applied:
 
 - A `DeferDataMigration(command, command_options)` operation writes a pending row to a new `DeferredDataMigration` table instead of calling the command.
-- A `post_migrate` receiver, connected once on the `data_migrations` app, runs the pending commands in request order with the current models against the final schema.
-- A request with the same command and options as a pending one replaces it, so the command runs once per `migrate`, in the position of the latest request.
+- A `post_migrate` receiver, connected once on the `data_migrations` app, runs the pending commands with the current models against the final schema.
+- A request with the same command and options as a pending one is not recorded again, so the command runs once per `migrate`.
+- Pending commands run in request order, except that a command waits for any pending command named in its `deferred_run_after`; the model notification and removal commands name the model sync.
 - Each command runs in its own transaction, which locks its row and marks it applied.
 - The LLM model sync becomes the `sync_llm_models` command, deferred like the others.
 
@@ -29,7 +30,7 @@ Backfills that a later migration relies on keep using `RunDataMigration`, as in 
 ## Consequences
 
 - Earlier migrations that request the same command no longer need editing.
-- A newer migration's order (sync, then notify or remove) wins over an older migration's request in the same deploy.
+- Ordering between commands is declared on the command, so it holds however migrations in one deploy order their requests.
 - A migration using the operation must depend on `("data_migrations", "0002_deferreddatamigration")`.
 - A failing command fails `migrate` after the schema changes have committed; it stays pending and `custom_migrations run_pending` or the next `migrate` retries it.
 - Side effects outside the database, such as sent emails, are not rolled back with a failed command and repeat on the retry.
@@ -39,5 +40,5 @@ Backfills that a later migration relies on keep using `RunDataMigration`, as in 
 
 - Add pending-request columns to `CustomMigration`: rejected, because older migrations insert `CustomMigration` rows through the current model, so new columns break migrating a fresh database.
 - Hold pending requests in memory until `post_migrate`: rejected, because a crash after the requesting migration commits would lose the request.
-- Skip a repeated request instead of replacing it: rejected, because an older migration's notify request would then run before a newer migration's model sync.
+- Order by request position alone, keeping either the first or the latest of a repeated request: rejected, because each choice breaks one sequence; with the first, an older notify runs before a newer sync, and with the latest, a repeated sync moves behind an older removal that needs the replacement model it seeds.
 - Continue stripping calls from earlier migrations by hand: rejected, as every model change repeated the edit and a missed one repeated the work on each deploy.

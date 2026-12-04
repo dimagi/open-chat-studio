@@ -66,7 +66,7 @@ class Migration(migrations.Migration):
     ]
 ```
 
-`DeferDataMigration` records the request and the `sync_llm_models` command runs once after `migrate` has finished, with the current models against the final schema. Earlier migrations that request the same sync, or `notify_deprecated_models` / `remove_deprecated_models`, can stay as they are: a deploy runs each command once, in the order the newest migration asks for them. See [Deferred data migrations](custom_migrations.md#deferred-data-migrations).
+`DeferDataMigration` records the request and the `sync_llm_models` command runs once after `migrate` has finished, with the current models against the final schema. Earlier migrations that request the same sync, or `notify_deprecated_models` / `remove_deprecated_models`, can stay as they are: a deploy runs each command once, and `notify_deprecated_models` and `remove_deprecated_models` always run after the sync. See [Deferred data migrations](custom_migrations.md#deferred-data-migrations).
 
 Older migrations call `llm_model_migration()`, which runs the sync inline against the historical models. Use `DeferDataMigration("sync_llm_models")` in new migrations.
 
@@ -141,7 +141,7 @@ class Migration(migrations.Migration):
     ]
 ```
 
-Both commands run after `migrate` finishes, in this order, once per deploy.
+Both commands run once per deploy after `migrate` finishes, with the sync first.
 
 ---
 
@@ -196,7 +196,7 @@ class Migration(migrations.Migration):
     ]
 ```
 
-Both commands run after `migrate` finishes, in this order, once per deploy.
+Both commands run once per deploy after `migrate` finishes, with the sync first.
 
 ---
 
