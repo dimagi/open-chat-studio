@@ -35,7 +35,7 @@ class Migration(migrations.Migration):
                 ("applied_at", models.DateTimeField(blank=True, null=True)),
             ],
             options={
-                "ordering": ["requested_at", "id"],
+                "ordering": ["id"],
             },
         ),
     ]

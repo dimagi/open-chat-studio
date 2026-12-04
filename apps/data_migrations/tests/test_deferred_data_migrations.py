@@ -50,7 +50,8 @@ class TestDeferDataMigration:
         _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
         _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}), "bot_channels")
 
-        assert DeferredDataMigration.objects.filter(applied_at__isnull=True).count() == 1
+        pending = DeferredDataMigration.objects.filter(applied_at__isnull=True).get()
+        assert pending.requested_by == "bot_channels"
 
     def test_requests_with_different_options_are_kept_apart(self):
         _apply(DeferDataMigration("notify_widget_version_release", command_options={"widget_version": "1.0.0"}))
@@ -76,18 +77,25 @@ class TestDeferDataMigration:
 @pytest.mark.django_db()
 class TestRunDeferredDataMigrations:
     def test_runs_pending_in_request_order_and_marks_applied(self):
-        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
-        _apply(DeferDataMigration("remove_deprecated_models", command_options={"force": True}))
+        _apply(DeferDataMigration("sync_llm_models"))
         _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
 
         with patch(CALL_COMMAND) as mock_call:
             assert run_deferred_data_migrations() == 2
 
-        assert mock_call.call_args_list == [
-            call("notify_deprecated_models", force=True),
-            call("remove_deprecated_models", force=True),
-        ]
+        assert mock_call.call_args_list == [call("sync_llm_models"), call("notify_deprecated_models", force=True)]
         assert not DeferredDataMigration.objects.filter(applied_at__isnull=True).exists()
+
+    def test_repeated_request_runs_once_in_position_of_latest_request(self):
+        # An older migration in the deploy asks for notify; a newer one asks for sync, then notify.
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+        _apply(DeferDataMigration("sync_llm_models"))
+        _apply(DeferDataMigration("notify_deprecated_models", command_options={"force": True}))
+
+        with patch(CALL_COMMAND) as mock_call:
+            assert run_deferred_data_migrations() == 2
+
+        assert mock_call.call_args_list == [call("sync_llm_models"), call("notify_deprecated_models", force=True)]
 
     def test_failure_leaves_failed_and_later_requests_pending(self):
         _apply(DeferDataMigration("notify_deprecated_models"))

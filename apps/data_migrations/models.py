@@ -35,7 +35,7 @@ class DeferredDataMigration(models.Model):
     applied_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        ordering = ["requested_at", "id"]
+        ordering = ["id"]
 
     def __str__(self):
         status = f"applied at {self.applied_at}" if self.applied_at else "pending"

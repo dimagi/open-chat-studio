@@ -70,8 +70,9 @@ class DeferDataMigration(RunDataMigration):
 
     The command runs from the ``post_migrate`` signal (``run_deferred_data_migrations``), so it uses
     the current models against the fully migrated schema rather than the schema at this point in the
-    migration graph. A request that matches one already pending (same command and options) is not
-    recorded again, so the command runs once per ``migrate`` however many migrations ask for it.
+    migration graph. A request that matches one already pending (same command and options) replaces
+    it, so the command runs once per ``migrate`` however many migrations ask for it, in the position of
+    the latest request.
 
     Use it for commands that act on data but are not part of a schema change, such as notifications
     or removing deprecated LLM models. A backfill that a later migration relies on still needs
@@ -99,13 +100,12 @@ class DeferDataMigration(RunDataMigration):
             ) from None
 
         queryset = model.objects.using(schema_editor.connection.alias)
-        pending = queryset.filter(
+        # A repeated request replaces the pending one, so the command runs once, in the position of the
+        # latest request: a newer migration's sync-then-notify order wins over an older notify.
+        queryset.filter(
             applied_at__isnull=True, command_name=self.command_name, command_options=self.command_options
-        )
-        if not pending.exists():
-            queryset.create(
-                command_name=self.command_name, command_options=self.command_options, requested_by=app_label
-            )
+        ).delete()
+        queryset.create(command_name=self.command_name, command_options=self.command_options, requested_by=app_label)
 
     def describe(self):
         return f"Defer until after migrate: {super().describe()}"
@@ -113,7 +113,7 @@ class DeferDataMigration(RunDataMigration):
 
 def run_deferred_data_migrations(stdout=None) -> int:
     """
-    Run each pending deferred data migration in the order it was requested, marking it applied.
+    Run each pending deferred data migration in request order, marking it applied.
 
     Each command runs in its own transaction with its row locked, and the row is marked applied in that
     transaction, so two concurrent callers cannot both run the same request. Stops at the first command
@@ -122,9 +122,7 @@ def run_deferred_data_migrations(stdout=None) -> int:
     """
     count = 0
     pending_ids = list(
-        DeferredDataMigration.objects.filter(applied_at__isnull=True)
-        .order_by("requested_at", "id")
-        .values_list("id", flat=True)
+        DeferredDataMigration.objects.filter(applied_at__isnull=True).order_by("id").values_list("id", flat=True)
     )
     for pk in pending_ids:
         with transaction.atomic():
