@@ -94,3 +94,4 @@ Where {lowercase-status} is one of: draft, proposed, accepted, rejected, superse
 | [0070](0070-client-credentials-applications-may-reach-all-chatbots.md) | <span class="adr-status adr-status-proposed">PROPOSED</span> | Client-credentials applications may reach all chatbots |
 | [0071](0071-build-shared-template-components-with-django-cotton.md) | <span class="adr-status adr-status-proposed">PROPOSED</span> | Build shared template components with django-cotton |
 | [0072](0072-flat-routes-for-session-and-message-sync.md) | <span class="adr-status adr-status-proposed">PROPOSED</span> | Flat routes for session and message sync |
+| [0073](0073-defer-non-schema-data-migrations-until-after-migrate.md) | <span class="adr-status adr-status-proposed">PROPOSED</span> | Defer non-schema data migrations until after migrate |
