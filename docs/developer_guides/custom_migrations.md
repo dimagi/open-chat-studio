@@ -83,6 +83,7 @@ The operation does not call the command. It records a pending `DeferredDataMigra
 * **Deduplication:** a request with the same command name and options as one already pending is not recorded again, so the command runs once per `migrate` however many migrations ask for it. Requests with different options (for example two widget versions) each run.
 * **Order:** pending commands run in the order they were requested.
 * **Failures:** if a command raises, `migrate` fails and that command and every later request stay pending. The next `migrate` retries them, or run them by hand with `python manage.py custom_migrations run_pending`.
+* **Idempotency:** a command can run twice if the process dies after it finishes but before it is marked applied, so it must be safe to repeat.
 * **Dependency:** the migration must depend on `("data_migrations", "0002_deferreddatamigration")`, or the operation raises `ImproperlyConfigured`.
 * **`migrate --fake`** records nothing, as with `RunDataMigration`.
 

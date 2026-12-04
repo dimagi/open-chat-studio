@@ -77,6 +77,9 @@ class DeferDataMigration(RunDataMigration):
     or removing deprecated LLM models. A backfill that a later migration relies on still needs
     ``RunDataMigration``.
 
+    The command must be safe to run twice: a crash after it finishes but before it is marked applied
+    leaves it pending, and the next ``migrate`` runs it again.
+
     The migration must depend on ``("data_migrations", "0002_deferreddatamigration")``.
 
     Example:
