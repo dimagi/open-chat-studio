@@ -79,7 +79,7 @@
       </template>
 
       <div id="dynamic-params">
-        <template x-for="(field, fieldName) in selectedSchema?.properties || {}" :key="fieldName">
+        <template x-for="(field, fieldName) in generalProperties()" :key="fieldName">
           <div x-show="fieldName !== 'type'" class="fieldset w-full">
 
             <!-- Range Widget (for temperature) -->
@@ -511,6 +511,93 @@
       </div>
     </div>
 
+    <!-- Span selection: advanced, so collapsed unless already in use -->
+    <template x-if="selectedSchema?.properties?.span_type">
+      <details class="collapse collapse-arrow border border-base-300 bg-base-100 mt-6"
+               x-init="$el.open = isSpanSelected()">
+        <summary class="collapse-title font-medium">
+          <span>{% translate "Advanced: evaluate a specific step" %}</span>
+          <span class="badge badge-sm badge-primary ml-2" x-show="isSpanSelected()" x-text="spanSummary()"></span>
+        </summary>
+        <div class="collapse-content space-y-4">
+          <p class="text-sm text-base-content/70">
+            {% blocktranslate trimmed %}
+              By default the evaluator judges the bot's final reply. To judge one step of how the reply was
+              generated instead, such as a pipeline node, a tool call or an LLM call, select it here.
+              This needs the generation step, so it is not available in session mode.
+            {% endblocktranslate %}
+          </p>
+
+          <div class="fieldset w-full">
+            <label for="param_span_type" class="label font-bold">
+              <div x-text="selectedSchema.properties.span_type.title"></div>
+            </label>
+            <select id="param_span_type"
+                    x-model="params.span_type"
+                    @change="onSpanTypeChange()"
+                    class="select select-bordered w-full">
+              <template x-for="(option, i) in selectedSchema.properties.span_type.enum" :key="option">
+                <option :value="option"
+                        :selected="option === params.span_type"
+                        x-text="(selectedSchema.properties.span_type['ui:enumLabels'] || [])[i] || option"></option>
+              </template>
+            </select>
+          </div>
+
+          <div x-show="isSpanSelected()" class="fieldset w-full">
+            <label for="param_span_name" class="label font-bold">
+              <div x-text="spanCopy().nameLabel"></div>
+            </label>
+            <input type="text"
+                   id="param_span_name"
+                   x-model="params.span_name"
+                   :placeholder="spanCopy().placeholder"
+                   :required="isSpanSelected()"
+                   class="input input-bordered w-full">
+            <small class="form-text text-muted" x-text="spanCopy().nameHelp"></small>
+          </div>
+
+          <div x-show="isSpanSelected()" class="text-sm bg-base-200 rounded-box p-3 space-y-1">
+            <template x-if="selectedType === 'LlmEvaluator'">
+              <p>
+                {% translate "Reference the selected step in the prompt with" %}
+                <code>{span.input}</code>, <code>{span.output}</code> {% translate "and" %} <code>{span.error}</code>.
+              </p>
+            </template>
+            <template x-if="selectedType === 'PythonEvaluator'">
+              <p>
+                {% blocktranslate trimmed %}
+                  The selected step is passed to your code as <code>span</code>, a dict with
+                  <code>type</code>, <code>node</code>, <code>name</code>, <code>input</code>, <code>output</code>
+                  and <code>error</code>.
+                {% endblocktranslate %}
+              </p>
+            </template>
+            <p class="text-base-content/70">
+              {% translate "If more than one step matches the name, all of them are passed in, in the order they ran." %}
+            </p>
+          </div>
+
+          <div x-show="isSpanSelected()" class="flex flex-col gap-1">
+            <label for="param_span_as_response" class="label cursor-pointer justify-start gap-2 text-base-content">
+              <input type="checkbox"
+                     id="param_span_as_response"
+                     x-model="params.span_as_response"
+                     class="toggle toggle-sm toggle-primary">
+              <span class="label-text font-bold" x-text="selectedSchema.properties.span_as_response.title"></span>
+            </label>
+            <p class="text-xs text-base-content/70 pl-10">
+              {% blocktranslate trimmed %}
+                The step's output replaces the bot's reply as the response being judged, so
+                <code>{generated_response}</code> in a prompt, or <code>generated_response</code> in code, holds
+                the step's output. When several steps match, the last one is used.
+              {% endblocktranslate %}
+            </p>
+          </div>
+        </div>
+      </details>
+    </template>
+
     <!-- Hidden fields for Django form -->
     <input type="hidden" name="type" x-model="selectedType">
     <input type="hidden" name="params" x-model="paramsJson">
@@ -666,6 +753,54 @@
           const create = window.SiteJS?.editors?.createPromptEditor;
           if (!create) return;
           document.querySelectorAll('.prompt-editor').forEach(el => create(el));
+        },
+
+        SPAN_FIELDS: ['span_type', 'span_name', 'span_as_response'],
+
+        generalProperties() {
+          const properties = { ...(this.selectedSchema?.properties || {}) };
+          this.SPAN_FIELDS.forEach(name => delete properties[name]);
+          return properties;
+        },
+
+        isSpanSelected() {
+          return !!this.params.span_type && this.params.span_type !== 'reply';
+        },
+
+        onSpanTypeChange() {
+          // The evaluator rejects a name or the output toggle when the whole reply is judged.
+          if (!this.isSpanSelected()) {
+            this.params.span_name = '';
+            this.params.span_as_response = false;
+          }
+        },
+
+        spanCopy() {
+          const copy = {
+            node: {
+              nameLabel: '{{ _("Node name")|escapejs }}',
+              placeholder: '{{ _("e.g. Summarize")|escapejs }}',
+              nameHelp: '{{ _("The name of the pipeline node, as shown in the pipeline editor.")|escapejs }}',
+            },
+            tool: {
+              nameLabel: '{{ _("Tool name")|escapejs }}',
+              placeholder: '{{ _("e.g. file-search")|escapejs }}',
+              nameHelp: '{{ _("The name of the tool the bot called.")|escapejs }}',
+            },
+            llm: {
+              nameLabel: '{{ _("LLM node name")|escapejs }}',
+              placeholder: '{{ _("e.g. LLM")|escapejs }}',
+              nameHelp: '{{ _("The name of the LLM node whose model call to judge.")|escapejs }}',
+            },
+          };
+          return copy[this.params.span_type] || copy.node;
+        },
+
+        spanSummary() {
+          const prop = this.selectedSchema?.properties?.span_type;
+          if (!prop) return '';
+          const label = (prop['ui:enumLabels'] || [])[prop.enum.indexOf(this.params.span_type)] || this.params.span_type;
+          return this.params.span_name ? `${label}: ${this.params.span_name}` : label;
         },
 
         getWidget(field) {

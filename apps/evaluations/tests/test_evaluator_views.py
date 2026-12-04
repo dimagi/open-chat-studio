@@ -351,6 +351,7 @@ class TestSpanSelectorForm:
         properties = schema["properties"]
         assert properties["span_type"]["enum"] == ["reply", "node", "tool", "llm"]
         assert properties["span_type"]["default"] == "reply"
+        assert len(properties["span_type"]["ui:enumLabels"]) == len(properties["span_type"]["enum"])
         assert properties["span_name"]["type"] == "string"
         assert properties["span_as_response"]["ui:widget"] == "toggle"
 
