@@ -4,7 +4,8 @@ from datetime import timedelta
 from functools import cached_property
 
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
@@ -14,9 +15,17 @@ from apps.annotations.models import CustomTaggedItem
 from apps.annotations.prefetch import attach_chat_tagged_items
 from apps.api.keyset import encode_cursor, keyset_page
 from apps.api.permissions import BASE_PERMISSION_CLASSES
-from apps.api.v2.sync.permissions import CanViewSessions
-from apps.api.v2.sync.serializers import SessionPageSerializer, SessionQuerySerializer, SessionSerializer
-from apps.chat.models import Chat
+from apps.api.v2.sync.permissions import CanViewMessages, CanViewSessions
+from apps.api.v2.sync.serializers import (
+    MessagePageSerializer,
+    MessageQuerySerializer,
+    MessageSerializer,
+    SessionDetailSerializer,
+    SessionPageSerializer,
+    SessionQuerySerializer,
+    SessionSerializer,
+)
+from apps.chat.models import Chat, ChatMessage
 from apps.experiments.models import ExperimentSession
 from apps.oauth.permissions import TokenHasOAuthResourceScope, token_reaches_all_data
 
@@ -34,7 +43,7 @@ class SyncView(APIView):
         scope = self.selection(params)
         rows, has_more = keyset_page(queryset, params.get("cursor"), params["limit"], scope)
         cursor = encode_cursor(rows[-1], scope) if rows else params.get("cursor")
-        results = serializer_class(self.prepare(rows), many=True).data
+        results = serializer_class(self.prepare(rows), many=True, context={"request": self.request}).data
         return Response({"cursor": cursor, "has_more": has_more, "results": results})
 
     def prepare(self, rows: list) -> list:
@@ -60,6 +69,9 @@ class SyncView(APIView):
             allowed = self.allowed_chatbot_ids
             sessions = sessions.filter(Q(experiment_id__in=allowed) | Q(experiment__working_version_id__in=allowed))
         return sessions
+
+    def reachable_messages(self):
+        return ChatMessage.objects.filter(chat__experiment_session__in=self.reachable_sessions())
 
     @cached_property
     def allowed_chatbot_ids(self) -> list[int]:
@@ -102,6 +114,67 @@ class SessionListView(SyncView):
 
     def prepare(self, rows: list) -> list:
         return attach_chat_tagged_items(rows)
+
+
+class MessageListView(SyncView):
+    permission_classes = [*BASE_PERMISSION_CLASSES, CanViewMessages, TokenHasOAuthResourceScope]
+
+    @extend_schema(
+        operation_id="message_list",
+        summary="List messages changed since a cursor",
+        description=(
+            "Messages across the team's sessions, in the order they last changed. Store `cursor` from each "
+            "response and send it on the next pull to receive only messages created or changed since. Rows "
+            "changed in the last minute are returned on a later pull."
+        ),
+        tags=["Sessions"],
+        parameters=[MessageQuerySerializer],
+        responses=MessagePageSerializer,
+    )
+    def get(self, request):
+        query = MessageQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        params = query.validated_data
+
+        messages = self.reachable_messages().select_related("chat__experiment_session").prefetch_related("tags")
+        if "chatbot" in params:
+            chatbot = params["chatbot"]
+            messages = messages.filter(
+                Q(chat__experiment_session__experiment__public_id=chatbot)
+                | Q(chat__experiment_session__experiment__working_version__public_id=chatbot)
+            )
+        if "session" in params:
+            messages = messages.filter(chat__experiment_session__external_id=params["session"])
+        if "participant" in params:
+            messages = messages.filter(chat__experiment_session__participant__public_id=params["participant"])
+        return self.page(messages, params, MessageSerializer)
+
+    def prepare(self, rows: list) -> list:
+        ChatMessage.prefetch_attached_files(rows)
+        return rows
+
+
+class SessionDetailView(SyncView):
+    permission_classes = [*BASE_PERMISSION_CLASSES, CanViewMessages, TokenHasOAuthResourceScope]
+
+    @extend_schema(
+        operation_id="session_retrieve",
+        summary="Retrieve a session with its messages",
+        description="One session and all of its messages, oldest first.",
+        tags=["Sessions"],
+        responses=SessionDetailSerializer,
+    )
+    def get(self, request, id):
+        messages = ChatMessage.objects.order_by("created_at", "id").prefetch_related("tags")
+        session = get_object_or_404(
+            self.reachable_sessions()
+            .select_related("experiment__working_version", "participant", "chat")
+            .prefetch_related(Prefetch("chat__messages", queryset=messages, to_attr="synced_messages")),
+            external_id=id,
+        )
+        attach_chat_tagged_items([session])
+        ChatMessage.prefetch_attached_files(session.chat.synced_messages)
+        return Response(SessionDetailSerializer(session, context={"request": request}).data)
 
 
 def _chat_has_tag(names: list[str], team) -> Exists:
