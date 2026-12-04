@@ -70,13 +70,12 @@ class Migration(migrations.Migration):
 `llm_model_migration()` re-syncs the entire model list each time it runs. It should only run **once per deployment** — in the newest migration. Strip it from all earlier migrations that still call it:
 
 ```bash
-grep -rl "llm_model_migration\|notify_deprecated_models\|remove_deprecated_models" \
-    apps/service_providers/migrations/
+grep -rl "llm_model_migration" apps/service_providers/migrations/
 ```
 
 For each migration in that list (except your new one), remove the call and its import, leaving `operations = []` if nothing else remains.
 
-> **Why?** Data migrations like `notify_deprecated_models` and `remove_deprecated_models` would otherwise do the same work repeatedly on every deploy. The notifications themselves are [announced once per team per model](#each-model-is-announced-once-per-team), so a slip here no longer spams teams — but the redundant scans still cost time on every migrate.
+`notify_deprecated_models` and `remove_deprecated_models` do not need stripping when they are added with `DeferDataMigration`: each is recorded as a pending request and runs once after `migrate` finishes, however many migrations in the deploy ask for it. See [Deferred data migrations](custom_migrations.md#deferred-data-migrations).
 
 ### Step 5: Seed pricing for the model
 
@@ -131,30 +130,31 @@ DEFAULT_LLM_PROVIDER_MODELS = {
 ```python
 from django.db import migrations
 
-from apps.data_migrations.utils.migrations import RunDataMigration
+from apps.data_migrations.utils.migrations import DeferDataMigration
 from apps.service_providers.migration_utils import llm_model_migration
 
 
 class Migration(migrations.Migration):
     dependencies = [
         ("service_providers", "0040_previous_migration"),
+        ("data_migrations", "0002_deferreddatamigration"),
     ]
 
     operations = [
         # Update model list (marks deprecated models in DB)
         llm_model_migration(),
         # notify affected teams about the deprecation and recommended replacement
-        RunDataMigration("notify_deprecated_models", command_options={"force": True}),
+        # (runs after migrate finishes, once per deploy)
+        DeferDataMigration("notify_deprecated_models", command_options={"force": True}),
     ]
 ```
 
-### Step 3: Remove these operations from all previous migrations
+### Step 3: Remove `llm_model_migration()` from all previous migrations
 
-Same rule as when adding — `llm_model_migration()` and data migrations should only run once per deployment. Find and strip them from earlier migrations:
+Same rule as when adding — `llm_model_migration()` should only run once per deployment. Find and strip it from earlier migrations:
 
 ```bash
-grep -rl "llm_model_migration\|notify_deprecated_models\|remove_deprecated_models" \
-    apps/service_providers/migrations/
+grep -rl "llm_model_migration" apps/service_providers/migrations/
 ```
 
 ---
@@ -193,26 +193,28 @@ In `apps/service_providers/llm_service/default_models.py`:
 ```python
 from django.db import migrations
 
-from apps.data_migrations.utils.migrations import RunDataMigration
+from apps.data_migrations.utils.migrations import DeferDataMigration
 from apps.service_providers.migration_utils import llm_model_migration
 
 
 class Migration(migrations.Migration):
     dependencies = [
         ("service_providers", "0040_previous_migration"),
+        ("data_migrations", "0002_deferreddatamigration"),
     ]
 
     operations = [
         # Update model list
         llm_model_migration(),
         # Clean up references and notify teams
-        RunDataMigration("remove_deprecated_models", command_options={"force": True}),
+        # (runs after migrate finishes, once per deploy)
+        DeferDataMigration("remove_deprecated_models", command_options={"force": True}),
     ]
 ```
 
-### Step 3: Remove these operations from all previous migrations
+### Step 3: Remove `llm_model_migration()` from all previous migrations
 
-Same as for deprecation — strip `llm_model_migration()` and data migrations from all earlier migrations except your new one.
+Same as for deprecation — strip `llm_model_migration()` from all earlier migrations except your new one.
 
 ---
 

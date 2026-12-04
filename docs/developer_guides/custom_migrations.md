@@ -57,6 +57,35 @@ class Migration(migrations.Migration):
 
 This automatically handles idempotency.
 
+`RunDataMigration` calls the command while the migration runs, so the command's models (the current code) can be ahead of the schema at that point in the migration graph. Use it for backfills that a later migration depends on. For anything else, prefer `DeferDataMigration`.
+
+### Deferred data migrations
+
+Commands that act on data but are not part of a schema change, such as team notifications or removing deprecated LLM models, should use `DeferDataMigration`:
+
+```python
+from django.db import migrations
+from apps.data_migrations.utils.migrations import DeferDataMigration
+
+
+class Migration(migrations.Migration):
+    dependencies = [
+        ("myapp", "0001_initial"),
+        ("data_migrations", "0002_deferreddatamigration"),
+    ]
+    operations = [
+        DeferDataMigration("notify_deprecated_models", command_options={"force": True}),
+    ]
+```
+
+The operation does not call the command. It records a pending `DeferredDataMigration` row, and a `post_migrate` receiver (`apps/data_migrations/signals.py`) runs the pending commands once `migrate` has applied every migration, so they run with the current models against the final schema.
+
+* **Deduplication:** a request with the same command name and options as one already pending is not recorded again, so the command runs once per `migrate` however many migrations ask for it. Requests with different options (for example two widget versions) each run.
+* **Order:** pending commands run in the order they were requested.
+* **Failures:** if a command raises, `migrate` fails and that command and every later request stay pending. The next `migrate` retries them, or run them by hand with `python manage.py custom_migrations run_pending`.
+* **Dependency:** the migration must depend on `("data_migrations", "0002_deferreddatamigration")`, or the operation raises `ImproperlyConfigured`.
+* **`migrate --fake`** records nothing, as with `RunDataMigration`.
+
 ## Managing Migrations
 
 Use the `custom_migrations` command to view and manage applied migrations:
@@ -66,6 +95,8 @@ python manage.py custom_migrations list                 # List all
 python manage.py custom_migrations list --name user     # Filter by name
 python manage.py custom_migrations mark <name>          # Mark as applied
 python manage.py custom_migrations unmark <name>        # Remove record
+python manage.py custom_migrations pending              # List deferred migrations not yet run
+python manage.py custom_migrations run_pending          # Run deferred migrations not yet run
 ```
 
 ## Naming Convention
