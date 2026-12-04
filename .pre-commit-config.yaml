@@ -39,15 +39,15 @@ repos:
 #      - id: djlint-reformat-django enable once format changes have been applied
       - id: djlint-django
   - repo: https://github.com/pre-commit/mirrors-eslint
-    rev: 'v10.11.0'
+    rev: 'v10.15.0'
     hooks:
       - id: eslint
         # Pinned to the versions pnpm-lock.yaml resolves. Dependabot bumps package.json only;
         # sync-eslint-pins.yml (or `python scripts/check_eslint_versions.py --fix`) updates these.
         additional_dependencies:
-          - eslint@10.11.0
+          - eslint@10.15.0
           - '@eslint/js@10.0.1'
-          - typescript-eslint@8.70.1
+          - typescript-eslint@8.74.0
         files: ^assets/javascript/.*\.[jt]sx?$  # *.js, *.jsx, *.ts and *.tsx
         types: [ file ]
         args: [ --fix ]
