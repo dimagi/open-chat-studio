@@ -7,7 +7,7 @@ from django.db.migrations.operations import base as migration_ops_base
 from django.db.migrations.operations.base import OperationCategory
 from django.utils import timezone
 
-from apps.data_migrations.models import CustomMigration, DeferredDataMigration
+from apps.data_migrations.models import CustomMigration
 
 
 class RunDataMigration(migration_ops_base.Operation):
@@ -68,11 +68,13 @@ class DeferDataMigration(RunDataMigration):
     """
     Record a request to run a data migration management command once ``migrate`` has finished.
 
-    The command runs from the ``post_migrate`` signal (``run_deferred_data_migrations``), so it uses
-    the current models against the fully migrated schema rather than the schema at this point in the
-    migration graph. A request that matches one already pending (same command and options) replaces
-    it, so the command runs once per ``migrate`` however many migrations ask for it, in the position of
-    the latest request.
+    The command runs from the ``post_migrate`` signal (``services.run_deferred_data_migrations``), so it
+    uses the current models against the fully migrated schema rather than the schema at this point in
+    the migration graph. A request that matches one already pending (same command and options) is not
+    recorded again, so the command runs once per ``migrate`` however many migrations ask for it.
+
+    Requests run in the order they were recorded. A command that must follow another sets
+    ``deferred_run_after`` to the names of those commands, and waits for any of them that are pending.
 
     Use it for commands that act on data but are not part of a schema change, such as notifications
     or removing deprecated LLM models. A backfill that a later migration relies on still needs
@@ -100,43 +102,16 @@ class DeferDataMigration(RunDataMigration):
             ) from None
 
         queryset = model.objects.using(schema_editor.connection.alias)
-        # A repeated request replaces the pending one, so the command runs once, in the position of the
-        # latest request: a newer migration's sync-then-notify order wins over an older notify.
-        queryset.filter(
+        pending = queryset.filter(
             applied_at__isnull=True, command_name=self.command_name, command_options=self.command_options
-        ).delete()
-        queryset.create(command_name=self.command_name, command_options=self.command_options, requested_by=app_label)
+        )
+        if not pending.exists():
+            queryset.create(
+                command_name=self.command_name, command_options=self.command_options, requested_by=app_label
+            )
 
     def describe(self):
         return f"Defer until after migrate: {super().describe()}"
-
-
-def run_deferred_data_migrations(stdout=None) -> int:
-    """
-    Run each pending deferred data migration in request order, marking it applied.
-
-    Each command runs in its own transaction with its row locked, and the row is marked applied in that
-    transaction, so two concurrent callers cannot both run the same request. Stops at the first command
-    that raises, leaving it and the later requests pending so the next ``migrate`` (or
-    ``custom_migrations run_pending``) retries them. Returns the number of commands run.
-    """
-    count = 0
-    pending_ids = list(
-        DeferredDataMigration.objects.filter(applied_at__isnull=True).order_by("id").values_list("id", flat=True)
-    )
-    for pk in pending_ids:
-        with transaction.atomic():
-            # Blocks while another caller holds the row; it is then no longer pending and is skipped.
-            deferred = DeferredDataMigration.objects.select_for_update().filter(id=pk, applied_at__isnull=True).first()
-            if deferred is None:
-                continue
-            if stdout:
-                stdout.write(f"Running deferred data migration: {deferred.command_name}")
-            call_command(deferred.command_name, **deferred.command_options)
-            deferred.applied_at = timezone.now()
-            deferred.save(update_fields=["applied_at"])
-        count += 1
-    return count
 
 
 def is_migration_applied(name: str) -> bool:

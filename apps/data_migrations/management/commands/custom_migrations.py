@@ -12,7 +12,7 @@ Usage:
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.data_migrations.models import CustomMigration, DeferredDataMigration
-from apps.data_migrations.utils.migrations import run_deferred_data_migrations
+from apps.data_migrations.services import run_deferred_data_migrations
 
 
 class Command(BaseCommand):

@@ -2,7 +2,7 @@ from django.db import DEFAULT_DB_ALIAS
 from django.db.models.signals import post_migrate
 from django.dispatch import receiver
 
-from apps.data_migrations.utils.migrations import run_deferred_data_migrations
+from apps.data_migrations.services import run_deferred_data_migrations
 
 
 @receiver(post_migrate, dispatch_uid="run_deferred_data_migrations")
