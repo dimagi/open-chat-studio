@@ -78,7 +78,7 @@ class EvaluationHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templat
     permission_required = "evaluations.view_evaluationconfig"
     template_name = "generic/object_home.html"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         return {
             "active_tab": "evaluations",
             "title": "Evaluations",
@@ -190,7 +190,7 @@ class EvaluationRunHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Temp
         "allow_new": False,
     }
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         config = get_object_or_404(EvaluationConfig, id=kwargs["evaluation_pk"], team=self.request.team)
 
         return {
@@ -236,7 +236,7 @@ class EvaluationTrendsView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, T
         ("all", "All time"),
     ]
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         config = get_object_or_404(EvaluationConfig, id=kwargs["evaluation_pk"], team=self.request.team)
 
         date_range = self.request.GET.get("range", "30")
@@ -303,7 +303,7 @@ class EvaluationResultHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, T
     permission_required = "evaluations.view_evaluationrun"
     template_name = "evaluations/evaluation_result_home.html"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         evaluation_run = get_object_or_404(
             EvaluationRun.objects.select_related("config__dataset"),
             id=kwargs["evaluation_run_pk"],
@@ -406,7 +406,7 @@ class EvaluationRunAggregatesView(LoginAndTeamRequiredMixin, PermissionRequiredM
     permission_required = "evaluations.view_evaluationrun"
     template_name = "evaluations/components/aggregates.html"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         evaluation_run = get_object_or_404(
             EvaluationRun, id=kwargs["evaluation_run_pk"], config_id=kwargs["evaluation_pk"], team=self.request.team
         )

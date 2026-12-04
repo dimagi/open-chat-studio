@@ -53,7 +53,7 @@ class PipelineHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, TemplateV
     permission_required = "pipelines.view_pipeline"
     template_name = "generic/object_home.html"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         return {
             "active_tab": "pipelines",
             "title": "Event Pipelines",

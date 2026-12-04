@@ -232,7 +232,7 @@ class ConcordanceView(LoginAndTeamRequiredMixin, TemplateView):
             raise Http404("Concordance is not enabled for this team.")
         return super().dispatch(request, *args, **kwargs)
 
-    def get_context_data(self, team_slug: str, **kwargs) -> dict[str, Any]:  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs) -> dict[str, Any]:  # ty: ignore[incompatible-method-override]
         team = self.request.team
 
         eval_id = self.request.GET.get("eval")

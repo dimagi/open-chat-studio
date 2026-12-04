@@ -720,7 +720,7 @@ class VoiceProvider(BaseTeamModel, ProviderMixin):
             voice.delete()
 
     @transaction.atomic()
-    def delete(self):  # ty: ignore[invalid-method-override]
+    def delete(self):  # ty: ignore[incompatible-method-override]
         # Clean up local files for providers that have them
         if self.type == VoiceProviderType.openai_voice_engine:
             for f in self.get_files():

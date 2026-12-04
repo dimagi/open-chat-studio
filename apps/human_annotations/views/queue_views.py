@@ -51,7 +51,7 @@ class AnnotationQueueHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Te
     template_name = "generic/object_home.html"
     permission_required = "human_annotations.view_annotationqueue"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         ctx = {
             "active_tab": "annotation_queues",
             "title": "Annotation Queues",

@@ -21,7 +21,7 @@ class SourceMaterialHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Tem
     template_name = "generic/object_home.html"
     permission_required = "experiments.view_sourcematerial"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         return {
             "active_tab": "source_material",
             "title": "Source Material",
