@@ -569,11 +569,11 @@
                 {% blocktranslate trimmed %}
                   The selected step is passed to your code as <code>span</code>, a dict with
                   <code>type</code>, <code>node</code>, <code>name</code>, <code>input</code>, <code>output</code>
-                  and <code>error</code>.
+                  and <code>error</code>. When several steps match, <code>span</code> is a list of these dicts, in the order the steps ran.
                 {% endblocktranslate %}
               </p>
             </template>
-            <p class="text-base-content/70">
+            <p class="text-base-content/70" x-show="selectedType !== 'PythonEvaluator'">
               {% translate "If more than one step matches the name, all of them are passed in, in the order they ran." %}
             </p>
           </div>
