@@ -17,9 +17,14 @@ CALL_COMMAND = "apps.data_migrations.utils.migrations.call_command"
 
 
 def _apply(operation, app_label="service_providers", state=None):
+    # The live registry stands in for the migrated state, so these tests also run under --no-migrations.
     if state is None:
-        state = MigrationLoader(connection).project_state()
+        state = SimpleNamespace(apps=global_apps)
     operation.database_forwards(app_label, SimpleNamespace(connection=connection), state, state)
+
+
+def _state_before_deferred_table():
+    return MigrationLoader(None).project_state(("data_migrations", "0001_initial"), at_end=True)
 
 
 def _signal(app_label="data_migrations", **kwargs):
@@ -62,8 +67,8 @@ class TestDeferDataMigration:
 
         assert DeferredDataMigration.objects.filter(applied_at__isnull=True).count() == 1
 
-    def test_state_without_deferred_columns_raises(self):
-        state = MigrationLoader(connection).project_state(("data_migrations", "0001_initial"), at_end=True)
+    def test_state_without_deferred_table_raises(self, requires_migrations):
+        state = _state_before_deferred_table()
         with pytest.raises(ImproperlyConfigured, match="0002_deferreddatamigration"):
             _apply(DeferDataMigration("notify_deprecated_models"), state=state)
 
@@ -145,9 +150,9 @@ class TestPostMigrateReceiver:
 
         mock_call.assert_not_called()
 
-    def test_ignores_state_before_deferred_columns(self):
+    def test_ignores_state_before_deferred_table(self, requires_migrations):
         _apply(DeferDataMigration("notify_deprecated_models"))
-        state = MigrationLoader(connection).project_state(("data_migrations", "0001_initial"), at_end=True)
+        state = _state_before_deferred_table()
 
         with patch(CALL_COMMAND) as mock_call:
             _signal(apps=state.apps)
