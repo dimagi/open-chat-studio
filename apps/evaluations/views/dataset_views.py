@@ -92,7 +92,7 @@ class DatasetHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, TemplateVi
         }
 
 
-class DatasetTableView(PermissionRequiredMixin, SingleTableView):
+class DatasetTableView(PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     permission_required = "evaluations.view_evaluationdataset"
     model = EvaluationDataset
     table_class = EvaluationDatasetTable
@@ -265,7 +265,7 @@ class ChatTagPrefetchTableMixin:
 
 class DatasetSessionsSelectionTableView(
     ChatTagPrefetchTableMixin, LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView
-):
+):  # ty: ignore[lost-keyword-for-regular-parameter]
     """Table view for selecting sessions to create a dataset from."""
 
     model = ExperimentSession
@@ -311,7 +311,7 @@ def dataset_sessions_selection_count(request, team_slug: str):
     return JsonResponse({"total": get_base_session_queryset(request).count()})
 
 
-class DatasetMessagesTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
+class DatasetMessagesTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """Table view for dataset messages with pagination."""
 
     model = EvaluationMessage
@@ -835,7 +835,7 @@ def dataset_sessions_count(request, team_slug: str, pk: int):
 
 class EvalDatasetSessionsTableView(
     ChatTagPrefetchTableMixin, LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView
-):
+):  # ty: ignore[lost-keyword-for-regular-parameter]
     """Paginated session table for the 'Add sessions' sub-page."""
 
     model = ExperimentSession

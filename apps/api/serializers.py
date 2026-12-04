@@ -358,7 +358,7 @@ class ParticipantScheduleSerializer(serializers.Serializer):
     date = serializers.DateTimeField(label="Schedule Date", required=False)
     delete = serializers.BooleanField(label="Delete Schedule", required=False, default=False)
 
-    def validate(self, data):
+    def validate(self, data):  # ty: ignore[lost-keyword-for-regular-parameter]
         if data.get("delete"):
             if not data.get("id"):
                 raise serializers.ValidationError("Schedule ID is required to delete a schedule")
@@ -551,7 +551,7 @@ class TriggerBotMessageRequest(serializers.Serializer):
         default=dict,
     )
 
-    def validate(self, data):
+    def validate(self, data):  # ty: ignore[lost-keyword-for-regular-parameter]
         has_prompt = bool(data.get("prompt_text"))
         has_message = bool(data.get("message_text"))
         if has_prompt and has_message:

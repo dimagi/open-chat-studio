@@ -29,7 +29,7 @@ def _analysis_root(team_slug: str) -> Crumb:
     return (_("Session Analysis"), reverse("analysis:list", args=[team_slug]))
 
 
-class TranscriptAnalysisListView(LoginAndTeamRequiredMixin, SingleTableView):
+class TranscriptAnalysisListView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = TranscriptAnalysis
     table_class = TranscriptAnalysisTable
     template_name = "analysis/list.html"

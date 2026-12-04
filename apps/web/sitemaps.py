@@ -21,5 +21,5 @@ class StaticViewSitemap(sitemaps.Sitemap):
         # Google to keep crawling this host for content it should be reading there.
         return ["prelogin:home"]
 
-    def location(self, item):
+    def location(self, item):  # ty: ignore[lost-keyword-for-regular-parameter]
         return reverse(item)

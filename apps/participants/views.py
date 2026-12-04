@@ -285,7 +285,7 @@ class CreateParticipant(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Crea
         )
 
 
-class ParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
+class ParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = Participant
     table_class = ParticipantTable
     template_name = "table/single_table.html"

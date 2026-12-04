@@ -147,7 +147,7 @@ def get_filtered_user_notifications(request):
     return notification_filter.apply(queryset, filter_params=filter_params, timezone=user_timezone)
 
 
-class UserNotificationTableView(LoginRequiredMixin, SingleTableView):
+class UserNotificationTableView(LoginRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = EventUser
     table_class = UserNotificationTable
     template_name = "ocs_notifications/components/notification_table_with_toggles.html"
@@ -336,7 +336,7 @@ class NotificationEventHome(LoginRequiredMixin, TemplateView):
         }
 
 
-class NotificationEventTableView(LoginRequiredMixin, SingleTableView):
+class NotificationEventTableView(LoginRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = NotificationEvent
     table_class = NotificationEventTable
     template_name = "table/single_table.html"

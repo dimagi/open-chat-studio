@@ -166,7 +166,7 @@ class ApplicationHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templa
         }
 
 
-class ApplicationTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
+class ApplicationTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """List view for the OAuth applications registered to the current team."""
 
     model = OAuth2Application
@@ -276,7 +276,7 @@ class GlobalApplicationHome(SuperuserRequiredMixin, TemplateView):
         }
 
 
-class GlobalApplicationTableView(SuperuserRequiredMixin, SingleTableView):
+class GlobalApplicationTableView(SuperuserRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """List view for global (team-less) OAuth applications."""
 
     model = OAuth2Application

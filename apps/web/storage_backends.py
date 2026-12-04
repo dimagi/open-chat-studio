@@ -1,4 +1,4 @@
-from django.core.files.storage import storages
+from django.core.files.storage import storages  # ty: ignore[missing-module-member]
 from storages.backends.s3 import S3Storage
 
 

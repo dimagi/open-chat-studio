@@ -128,7 +128,7 @@ class ServiceProviderUsagesContentView(ServiceProviderUsagesMixin, django_views.
 
 class ServiceProviderTableView(
     LoginAndTeamRequiredMixin, SingleTableView, ServiceProviderMixin, PermissionRequiredMixin
-):
+):  # ty: ignore[lost-keyword-for-regular-parameter]
     template_name = "table/single_table.html"
 
     def get_permission_required(self):

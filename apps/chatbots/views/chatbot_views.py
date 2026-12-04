@@ -187,7 +187,7 @@ def chatbots_home(request, team_slug: str):
     return home(request, team_slug, "Chatbots", "chatbots:table", actions=actions_)
 
 
-class ChatbotExperimentTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
+class ChatbotExperimentTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     template_name = "table/single_table.html"
     model = Experiment
     table_class = ChatbotTable
@@ -677,7 +677,7 @@ def chatbot_version_operation_status(
     )
 
 
-class ChatbotSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
+class ChatbotSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """View for rendering chatbot sessions table with filtering support."""
 
     model = ExperimentSession

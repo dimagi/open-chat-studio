@@ -216,7 +216,7 @@ class FileHome(LoginAndTeamRequiredMixin, TemplateView):
         }
 
 
-class FileTableView(LoginAndTeamRequiredMixin, SingleTableView):
+class FileTableView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = File
     table_class = FilesTable
     template_name = "table/single_table.html"

@@ -35,7 +35,7 @@ class TracesHome(LoginAndTeamRequiredMixin, TemplateView):
         }
 
 
-class TraceTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
+class TraceTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     template_name = "table/single_table.html"
     model = Trace
     table_class = TraceTable

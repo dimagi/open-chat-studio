@@ -93,7 +93,7 @@ def filter_member_rows(rows: list[dict], params) -> list[dict]:
     return rows
 
 
-class MembersTableView(LoginAndTeamRequiredMixin, SingleTableView):
+class MembersTableView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     table_class = MembersTable
     template_name = "teams/components/members_table.html"
     paginate_by = 5

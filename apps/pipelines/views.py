@@ -70,7 +70,7 @@ class PipelineHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, TemplateV
         }
 
 
-class PipelineTableView(PermissionRequiredMixin, SingleTableView):
+class PipelineTableView(PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """Displays a table of event pipelines for the current team."""
 
     permission_required = "pipelines.view_pipeline"

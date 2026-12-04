@@ -42,7 +42,7 @@ def moderation_settings(request, team_slug: str):
     )
 
 
-class DeniedParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
+class DeniedParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """The team's blocked participants."""
 
     permission_required = "experiments.change_participant"

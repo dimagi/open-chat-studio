@@ -31,7 +31,7 @@ class SourceMaterialHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Tem
         }
 
 
-class SourceMaterialTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):
+class SourceMaterialTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = SourceMaterial
     table_class = SourceMaterialTable
     template_name = "table/single_table.html"
