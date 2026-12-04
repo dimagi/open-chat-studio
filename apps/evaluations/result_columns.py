@@ -20,11 +20,10 @@ _VARIABLE_COLUMNS = {
     "input": DATASET_INPUT,
     "output": DATASET_OUTPUT,
     "generated_response": GENERATED_RESPONSE,
-    "full_history": SESSION_PREVIEW,
 }
 
 # Shown for an evaluator whose reads cannot be worked out.
-FALLBACK_COLUMNS = frozenset({DATASET_INPUT, GENERATED_RESPONSE, SESSION_PREVIEW})
+FALLBACK_COLUMNS = frozenset({DATASET_INPUT, GENERATED_RESPONSE})
 
 _CONTEXT_FIELD = re.compile(r"^context(?:\.([^.\[]+)|\[([^\]]+)\])")
 

@@ -653,14 +653,16 @@ class EvaluationResultTableView(EvaluationResultDataMixin, PermissionRequiredMix
     def column_options(self) -> list[ResultColumnOption]:
         """Every column the user can toggle, in display order, with its default and current visibility.
 
-        Message-data columns default to shown when an evaluator reads that data; evaluator output
-        fields and Cost default to shown. The `show` and `hide` query parameters override the defaults.
+        Message-data columns default to shown when an evaluator reads that data, except the session
+        history preview, which defaults to hidden. Evaluator output fields and Cost default to shown.
+        The `show` and `hide` query parameters override the defaults.
         """
         reads = evaluators_reads(self.evaluators)
         candidates: list[tuple[str, str, bool]] = []
         if self.is_session_mode:
             candidates.append((LINKS, LINKS, True))
-            candidates.append((SESSION_PREVIEW, "Preview", SESSION_PREVIEW in reads.columns))
+            # The history preview is long enough to make every row hard to scan, so it is opt-in.
+            candidates.append((SESSION_PREVIEW, "Preview", False))
         else:
             candidates += [
                 (key, key, key in reads.columns)

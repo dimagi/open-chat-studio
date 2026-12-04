@@ -6,7 +6,6 @@ from apps.evaluations.result_columns import (
     DATASET_OUTPUT,
     FALLBACK_COLUMNS,
     GENERATED_RESPONSE,
-    SESSION_PREVIEW,
     EvaluatorReads,
     evaluators_reads,
     prompt_reads,
@@ -23,7 +22,7 @@ from apps.evaluations.result_columns import (
             EvaluatorReads(frozenset({DATASET_OUTPUT, GENERATED_RESPONSE})),
             id="output-and-generated",
         ),
-        pytest.param("{full_history}", EvaluatorReads(frozenset({SESSION_PREVIEW})), id="history"),
+        pytest.param("{full_history}", EvaluatorReads(), id="history-is-not-a-default-column"),
         pytest.param(
             "{context.topic} {context[locale]}",
             EvaluatorReads(context_keys=frozenset({"topic", "locale"})),

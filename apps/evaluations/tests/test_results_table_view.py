@@ -308,8 +308,8 @@ class TestResultsTableCuratedColumns:
 @pytest.mark.django_db()
 class TestResultsTableSessionMode:
     """A session-mode dataset's results table swaps Dataset Input/Generated Response for
-    a Links column (Session/Message) and a session-history preview - there's no single
-    message to show input/output/generated-response for.
+    a Links column (Session/Message) and an opt-in session-history preview - there's no
+    single message to show input/output/generated-response for.
     """
 
     def _build_session_mode_run(self, team):
@@ -341,7 +341,7 @@ class TestResultsTableSessionMode:
         EvaluationResultFactory.create(output=output, team=team, run=run, evaluator=evaluator, message=message)
         return session, run, config
 
-    def test_column_set_swaps_message_columns_for_links_and_preview(self, client, team_with_users):
+    def test_column_set_swaps_message_columns_for_links(self, client, team_with_users):
         _session, run, config = self._build_session_mode_run(team_with_users)
         client.force_login(team_with_users.members.first())
 
@@ -352,7 +352,6 @@ class TestResultsTableSessionMode:
         assert column_names == [
             "#",
             "Links",
-            "Session Preview",
             f"score ({config.evaluators.first().name})",
             f"sentiment ({config.evaluators.first().name})",
             "Cost",
@@ -390,12 +389,33 @@ class TestResultsTableSessionMode:
 
         assert 'onclick="event.stopPropagation()"' in content
 
-    def test_preview_shows_session_history(self, client, team_with_users):
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            pytest.param("{full_history}", id="prompt-reads-history"),
+            pytest.param(None, id="reads-unknown"),
+        ],
+    )
+    def test_preview_is_hidden_by_default(self, client, team_with_users, prompt):
         _session, run, config = self._build_session_mode_run(team_with_users)
+        if prompt:
+            evaluator = config.evaluators.first()
+            evaluator.params = {**evaluator.params, "prompt": prompt}
+            evaluator.save()
         client.force_login(team_with_users.members.first())
 
         url = reverse("evaluations:evaluation_results_table", args=[team_with_users.slug, config.id, run.id])
         response = client.get(url)
+
+        assert "Session Preview" not in list(response.context["table"].columns.columns)
+        assert "Session Preview" in [option.key for option in response.context["column_options"]]
+
+    def test_preview_shows_session_history_when_chosen(self, client, team_with_users):
+        _session, run, config = self._build_session_mode_run(team_with_users)
+        client.force_login(team_with_users.members.first())
+
+        url = reverse("evaluations:evaluation_results_table", args=[team_with_users.slug, config.id, run.id])
+        response = client.get(f"{url}?show=Session+Preview")
 
         assert "user: hi there" in response.content.decode()
         assert "assistant: hello!" in response.content.decode()
