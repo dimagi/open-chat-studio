@@ -468,6 +468,8 @@ class Pipeline(BaseTeamModel, VersionsMixin):
             selects, prefetches = spec.related_names_to_prefetch()
             select_related.update(selects)
             prefetch_related.update(prefetches)
+        # ``Node._get_version_details`` also reads these relations through ``resource_params``.
+        prefetch_related.update(lookup.removeprefix("node_set__") for lookup in NODE_RESOURCE_PREFETCHES)
         nodes = (
             self.node_set.exclude(type__in=server_managed_node_types())
             .select_related(*sorted(select_related))
