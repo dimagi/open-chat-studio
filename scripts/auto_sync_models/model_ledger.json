@@ -1110,6 +1110,22 @@
     "verdict": "rejected",
     "reason": "Prompt-injection guard classifier, not a chat model."
   },
+  "groq/meta-models/muse-spark-open": {
+    "first_seen": "2026-12-02",
+    "verdict": "rejected",
+    "reason": "Groq serves it only as an enterprise-tier preview with contact-sales pricing, so most teams cannot call it and OCS cannot cost it.",
+    "params": {
+      "reasoning": true
+    }
+  },
+  "groq/minimaxai/minimax-m2.7": {
+    "first_seen": "2026-12-02",
+    "verdict": "rejected",
+    "reason": "Groq serves it only as an enterprise-tier preview with contact-sales pricing, and MiniMax is retiring the M2.7 family (OCS deleted minimax/MiniMax-M2.7).",
+    "params": {
+      "reasoning": true
+    }
+  },
   "groq/openai/gpt-oss-safeguard-20b": {
     "first_seen": "2026-09-17",
     "verdict": "rejected",

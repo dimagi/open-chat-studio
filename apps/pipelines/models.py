@@ -335,7 +335,7 @@ class Pipeline(BaseTeamModel, VersionsMixin):
         return {edge.wiring for edge in FlowWithoutNodes(**(self.data or {"edges": []})).edges}
 
     @transaction.atomic()
-    def create_new_version(self, is_copy: bool = False):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, is_copy: bool = False):  # ty: ignore[incompatible-method-override]
         version_number = 1 if is_copy else self.version_number
         if not is_copy:
             self.version_number = self.version_number + 1
@@ -631,7 +631,7 @@ class Node(BaseModel, VersionsMixin, CustomActionOperationMixin):
         return self.node_type.output_handles(self.params or {}, self.flow_id, django_node=self)
 
     @transaction.atomic()
-    def create_new_version(self, is_copy=False, new_flow_id=None, pipeline=None):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, is_copy=False, new_flow_id=None, pipeline=None):  # ty: ignore[incompatible-method-override]
         """
         Create a new version of the node. Params that reference versioned records (see
         `apps.pipelines.versioning`) are versioned along with the node and updated to point at the new version.

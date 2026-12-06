@@ -47,7 +47,7 @@ jobs:
     # Audit only: records egress without blocking. Flip to `block` plus an
     # `allowed-endpoints` list once the recorded traffic looks stable.
     - name: Harden the runner
-      uses: step-security/harden-runner@dc2769abcc0fcfbadfc1df54081c1608579ef6b2 # v2.22.2
+      uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
       with:
         egress-policy: audit
 
@@ -116,7 +116,7 @@ jobs:
 
     - name: Login to Amazon ECR
       id: login-ecr
-      uses: aws-actions/amazon-ecr-login@v2.1.7
+      uses: aws-actions/amazon-ecr-login@v2.2.0
 
     - name: Set up Docker Buildx
       uses: docker/setup-buildx-action@v4

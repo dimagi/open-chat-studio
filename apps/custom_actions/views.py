@@ -51,7 +51,7 @@ class CustomActionHome(LoginAndTeamRequiredMixin, TemplateView):
         }
 
 
-class CustomActionTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class CustomActionTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = CustomAction
     table_class = CustomActionTable
     template_name = "table/single_table.html"

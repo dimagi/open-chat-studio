@@ -86,13 +86,6 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("claude-opus-4-7", k(1000), parameters=ClaudeOpus47Parameters),
         Model("claude-opus-4-6", k(200), is_translation_default=True, parameters=ClaudeOpus46Parameters),
         Model("claude-sonnet-4-6", 1000000, is_default=True, parameters=ClaudeSonnet46Parameters),
-        Model(
-            "claude-sonnet-4-5-20250929",
-            k(200),
-            deprecated=True,
-            replacement="claude-sonnet-4-6",
-            parameters=AnthropicReasoningParameters,
-        ),
         Model("claude-haiku-4-5-20251001", k(200), parameters=AnthropicReasoningParameters),
         Model("claude-opus-4-5-20251101", k(200), parameters=AnthropicReasoningParameters),
     ],
@@ -226,6 +219,7 @@ DELETED_MODELS = [
     ("anthropic", "claude-3-5-haiku-latest", "claude-haiku-4-5-20251001"),
     ("anthropic", "claude-3-7-sonnet-20250219", "claude-sonnet-4-6"),
     ("anthropic", "claude-opus-4-20250514", "claude-opus-4-8"),
+    ("anthropic", "claude-sonnet-4-5-20250929", "claude-sonnet-4-6"),
     # OpenAI
     ("openai", "o1-preview"),
     ("openai", "o1-mini"),

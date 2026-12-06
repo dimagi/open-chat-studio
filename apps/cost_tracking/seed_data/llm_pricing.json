@@ -1205,19 +1205,19 @@
     "rules": [
       {
         "service_kind": "llm_input",
-        "unit_price": "0.004"
+        "unit_price": "0.005"
       },
       {
         "service_kind": "llm_output",
-        "unit_price": "0.02"
+        "unit_price": "0.03"
       },
       {
         "service_kind": "llm_cached_input",
-        "unit_price": "0.0004"
+        "unit_price": "0.0005"
       },
       {
         "service_kind": "llm_cache_write",
-        "unit_price": "0.005"
+        "unit_price": "0.00625"
       }
     ]
   },
@@ -2145,15 +2145,15 @@
     "rules": [
       {
         "service_kind": "llm_input",
-        "unit_price": "0.002"
+        "unit_price": "0.004"
       },
       {
         "service_kind": "llm_output",
-        "unit_price": "0.01"
+        "unit_price": "0.02"
       },
       {
         "service_kind": "llm_cached_input",
-        "unit_price": "0.0001"
+        "unit_price": "0.0002"
       }
     ]
   },
@@ -2163,15 +2163,15 @@
     "rules": [
       {
         "service_kind": "llm_input",
-        "unit_price": "0.002"
+        "unit_price": "0.004"
       },
       {
         "service_kind": "llm_output",
-        "unit_price": "0.01"
+        "unit_price": "0.02"
       },
       {
         "service_kind": "llm_cached_input",
-        "unit_price": "0.0001"
+        "unit_price": "0.0002"
       }
     ]
   },
@@ -2265,15 +2265,15 @@
     "rules": [
       {
         "service_kind": "llm_input",
-        "unit_price": "0.002"
+        "unit_price": "0.004"
       },
       {
         "service_kind": "llm_output",
-        "unit_price": "0.01"
+        "unit_price": "0.02"
       },
       {
         "service_kind": "llm_cached_input",
-        "unit_price": "0.0001"
+        "unit_price": "0.0002"
       }
     ]
   },
@@ -2283,15 +2283,15 @@
     "rules": [
       {
         "service_kind": "llm_input",
-        "unit_price": "0.002"
+        "unit_price": "0.004"
       },
       {
         "service_kind": "llm_output",
-        "unit_price": "0.01"
+        "unit_price": "0.02"
       },
       {
         "service_kind": "llm_cached_input",
-        "unit_price": "0.0001"
+        "unit_price": "0.0002"
       }
     ]
   },

@@ -51,7 +51,7 @@ class AnnotationQueueHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Te
     template_name = "generic/object_home.html"
     permission_required = "human_annotations.view_annotationqueue"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         ctx = {
             "active_tab": "annotation_queues",
             "title": "Annotation Queues",
@@ -63,7 +63,7 @@ class AnnotationQueueHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Te
         return ctx
 
 
-class AnnotationQueueTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class AnnotationQueueTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = AnnotationQueue
     table_class = AnnotationQueueTable
     template_name = "table/single_table.html"
@@ -194,7 +194,7 @@ class AnnotationQueueDetail(LoginAndTeamRequiredMixin, PermissionRequiredMixin, 
         return context
 
 
-class AnnotationQueueItemsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class AnnotationQueueItemsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = AnnotationItem
     table_class = AnnotationItemTable
     template_name = "table/single_table.html"
@@ -237,7 +237,7 @@ def _get_available_sessions_queryset(request, queue_pk, filter_params=None):
     return queryset.filter(Exists(ChatMessage.objects.filter(chat=OuterRef("chat"))))
 
 
-class AnnotationQueueSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class AnnotationQueueSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """Filterable, paginated session table for selecting sessions to add to a queue."""
 
     model = ExperimentSession
