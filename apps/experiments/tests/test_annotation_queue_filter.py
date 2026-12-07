@@ -4,7 +4,6 @@ from types import SimpleNamespace
 
 import pytest
 from django.http import QueryDict
-from waffle.testutils import override_flag
 
 from apps.experiments.filters import ExperimentSessionFilter
 from apps.experiments.models import ExperimentSession
@@ -112,25 +111,9 @@ def test_annotation_queue_filter_options_start_with_none_then_queues_by_name(que
 
 
 @pytest.mark.django_db()
-@pytest.mark.parametrize(
-    ("flag_active", "expected"),
-    [pytest.param(True, True, id="flag-on"), pytest.param(False, False, id="flag-off")],
-)
-def test_annotation_queue_filter_is_offered_only_when_the_flag_is_on(queued, flag_active, expected):
-    """The column list the picker renders includes the filter only for teams with human annotations."""
-    with override_flag("flag_human_annotations", active=flag_active):
-        columns = ExperimentSessionFilter.columns(queued.team)
-
-    assert ("annotation_queue" in columns) is expected
-
-
-@pytest.mark.django_db()
-def test_annotation_queue_filter_still_applies_when_flag_is_off(queued):
-    """A stored filter keeps working after the flag is turned off, so saved filters never error."""
-    with override_flag("flag_human_annotations", active=False):
-        result = _filter_sessions(queued.team, "none", Operators.ANY_OF)
-
-    assert set(result.values_list("id", flat=True)) == {queued.in_none.id}
+def test_annotation_queue_filter_is_offered(queued):
+    """The column list the picker renders includes the annotation queue filter."""
+    assert "annotation_queue" in ExperimentSessionFilter.columns(queued.team)
 
 
 @pytest.mark.django_db()

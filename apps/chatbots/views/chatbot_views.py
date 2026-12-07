@@ -75,7 +75,6 @@ from apps.pipelines.nodes.node_metadata import (
 from apps.pipelines.nodes.router_prompts import router_prompt_templates_data
 from apps.pipelines.views import get_widget_page_context, llm_model_parameter_context
 from apps.teams.decorators import login_and_team_required, team_required
-from apps.teams.flags import Flags
 from apps.teams.mixins import LoginAndTeamRequiredMixin
 from apps.teams.models import Flag
 from apps.teams.utils import flag_is_active_for_team
@@ -715,8 +714,8 @@ class ChatbotSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixi
         return table
 
     def _show_annotation_queues(self) -> bool:
-        """Whether this page shows queue membership: the view opts in and the team has the flag."""
-        return self.show_annotation_queues and flag_is_active_for_team(self.request.team, Flags.HUMAN_ANNOTATIONS.slug)
+        """Whether this page shows queue membership."""
+        return self.show_annotation_queues
 
     def _hidden_columns(self) -> tuple[str, ...]:
         """Columns this request leaves out of the table."""

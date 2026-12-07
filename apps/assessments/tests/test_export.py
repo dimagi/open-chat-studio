@@ -3,7 +3,6 @@ import io
 
 import pytest
 from django.urls import reverse
-from waffle.testutils import override_flag
 
 from apps.assessments.score_writers import write_scores_from_evaluation_result
 from apps.evaluations.models import EvaluationResult
@@ -17,17 +16,6 @@ from apps.utils.factories.evaluations import (
 from apps.utils.factories.experiment import ExperimentSessionFactory
 from apps.utils.factories.human_annotations import AnnotationItemFactory, AnnotationQueueFactory
 from apps.utils.factories.team import TeamWithUsersFactory
-
-
-@pytest.fixture()
-def concordance_flags():
-    """Enable all three feature flags required by the concordance views."""
-    with (
-        override_flag("flag_assessments_concordance", active=True),
-        override_flag("flag_evaluations", active=True),
-        override_flag("flag_human_annotations", active=True),
-    ):
-        yield
 
 
 def _make_concordance_data(team):
@@ -63,7 +51,7 @@ def _make_concordance_data(team):
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv(client, concordance_flags):
+def test_export_concordance_csv(client):
     team = TeamWithUsersFactory.create()
     user = team.members.first()
     client.force_login(user)
@@ -87,7 +75,7 @@ def test_export_concordance_csv(client, concordance_flags):
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv_neutralizes_formula_label_values(client, concordance_flags):
+def test_export_concordance_csv_neutralizes_formula_label_values(client):
     # Binary labels are user-controlled and land in the CSV via Score.value_string;
     # a label starting with = would execute as a formula when opened in Excel/Sheets.
     team = TeamWithUsersFactory.create()
@@ -145,7 +133,7 @@ def test_export_concordance_csv_neutralizes_formula_label_values(client, concord
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv_missing_params(client, concordance_flags):
+def test_export_concordance_csv_missing_params(client):
     team = TeamWithUsersFactory.create()
     user = team.members.first()
     client.force_login(user)

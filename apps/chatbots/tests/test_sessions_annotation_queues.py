@@ -1,10 +1,9 @@
-"""The sessions table shows each session's annotation queues as badges when human annotations are on."""
+"""The sessions table shows each session's annotation queues as badges."""
 
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from waffle.testutils import override_flag
 
 from apps.human_annotations.models import AnnotationItemStatus
 from apps.human_annotations.prefetch import attach_session_annotation_items
@@ -50,26 +49,11 @@ def test_sessions_table_shows_a_badge_per_queue_with_the_item_status(client, log
         url = reverse("chatbots:all_sessions_list", args=[team.slug])
     else:
         url = reverse("chatbots:sessions-list", kwargs={"team_slug": team.slug, "experiment_id": session.experiment_id})
-    with override_flag("flag_human_annotations", active=True):
-        html = client.get(url).content.decode()
+    html = client.get(url).content.decode()
 
     assert COLUMN_HEADER in html
     assert "Safety QA · Completed" in html
     assert "Tone · Pending" in html
-
-
-@pytest.mark.django_db()
-def test_annotation_queues_column_is_hidden_without_the_flag(client, logged_in_team):
-    """Teams without human annotations never see the column."""
-    team = logged_in_team
-    queue = AnnotationQueueFactory.create(team=team, name="Safety QA")
-    AnnotationItemFactory.create(queue=queue, team=team, session=_session(team))
-
-    with override_flag("flag_human_annotations", active=False):
-        html = _all_sessions(client, team)
-
-    assert COLUMN_HEADER not in html
-    assert "Safety QA" not in html
 
 
 @pytest.mark.django_db()
@@ -84,36 +68,30 @@ def test_participant_sessions_table_never_shows_the_column(client, logged_in_tea
         kwargs={"team_slug": team.slug, "participant_id": session.participant_id},
     )
 
-    with override_flag("flag_human_annotations", active=True):
-        html = client.get(url).content.decode()
+    html = client.get(url).content.decode()
 
     assert COLUMN_HEADER not in html
     assert "Safety QA" not in html
 
 
 @pytest.mark.django_db()
-def test_queue_badges_cost_one_query_regardless_of_row_count(client, logged_in_team):
-    """Turning the column on adds a single query per page, however many rows the page has."""
+def test_queue_badges_query_count_does_not_grow_with_row_count(client, logged_in_team):
+    """The queue badges are fetched once per page, however many rows the page has."""
     team = logged_in_team
     queue = AnnotationQueueFactory.create(team=team, name="Safety QA")
 
-    def queries_added_by_the_column():
-        with override_flag("flag_human_annotations", active=False):
+    def page_queries():
+        _all_sessions(client, team)
+        with CaptureQueriesContext(connection) as queries:
             _all_sessions(client, team)
-            with CaptureQueriesContext(connection) as without_column:
-                _all_sessions(client, team)
-        with override_flag("flag_human_annotations", active=True):
-            _all_sessions(client, team)
-            with CaptureQueriesContext(connection) as with_column:
-                _all_sessions(client, team)
-        return len(with_column) - len(without_column)
+        return len(queries)
 
     AnnotationItemFactory.create(queue=queue, team=team, session=_session(team))
-    one_row = queries_added_by_the_column()
+    one_row = page_queries()
     for _ in range(3):
         AnnotationItemFactory.create(queue=queue, team=team, session=_session(team))
 
-    assert queries_added_by_the_column() == one_row == 1
+    assert page_queries() == one_row
 
 
 @pytest.mark.django_db()

@@ -2,11 +2,9 @@ from unittest import mock
 
 import pytest
 from pydantic import ValidationError
-from waffle.testutils import override_flag
 
 import apps.experiments.filters  # noqa: F401 — ensure filter subclasses are registered
 from apps.help.agents.filter import FilterAgent, FilterInput, FilterOutput, make_get_options_tool
-from apps.teams.flags import Flags
 from apps.utils.factories.team import TeamFactory
 from apps.web.dynamic_filters.base import ChoiceColumnFilter, MultiColumnFilter
 from apps.web.dynamic_filters.column_filters import ParticipantFilter
@@ -44,18 +42,6 @@ class TestFilterAgentPrompt:
         assert "versions" in prompt
         # Should NOT have session-only columns
         assert '"participant"' not in prompt
-
-    @pytest.mark.parametrize(
-        ("flag_active", "expected"),
-        [pytest.param(True, True, id="flag-on"), pytest.param(False, False, id="flag-off")],
-    )
-    def test_system_prompt_lists_flag_gated_filters_only_when_the_flag_is_on(self, team, flag_active, expected):
-        input_data = FilterInput(query="test", filter_slug="session", team_id=team.id)
-
-        with override_flag(Flags.HUMAN_ANNOTATIONS.slug, active=flag_active):
-            prompt = FilterAgent.get_system_prompt(input_data)
-
-        assert ('"annotation_queue"' in prompt) is expected
 
     def test_unknown_team_raises(self):
         input_data = FilterInput(query="test", filter_slug="session", team_id=0)
@@ -185,7 +171,7 @@ class TestMakeGetOptionsTool:
         assert "error" in result
 
     def test_error_for_a_filter_whose_flag_is_off(self):
-        gated = ChoiceColumnFilter(query_param="gated", label="Gated", required_flag=Flags.HUMAN_ANNOTATIONS.slug)
+        gated = ChoiceColumnFilter(query_param="gated", label="Gated", required_flag="flag_test_gated_filter")
         filter_class = self._make_filter_class([gated])
 
         tool_fn = make_get_options_tool(filter_class, mock.Mock())

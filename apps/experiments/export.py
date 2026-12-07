@@ -6,7 +6,7 @@ import json
 import tempfile
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 import dictdiffer
@@ -18,8 +18,6 @@ from apps.experiments.filters import ExperimentSessionFilter
 from apps.experiments.models import ExperimentSession
 from apps.human_annotations.models import AnnotationItem
 from apps.service_providers.tracing import OCS_TRACE_PROVIDER
-from apps.teams.flags import Flags
-from apps.teams.utils import flag_is_active_for_team
 from apps.utils.csv_export import neutralize_csv_formula
 from apps.web.dynamic_filters.datastructures import FilterParams
 
@@ -178,27 +176,6 @@ def resolve_export_columns(keys: Iterable[str] | None = None) -> list[ExportColu
     return [column for column in EXPORT_COLUMNS if column.required or column.key in selected]
 
 
-_FLAG_GATED_COLUMNS = {
-    "annotation_queues": Flags.HUMAN_ANNOTATIONS.slug,
-}
-
-
-def _gate_flagged_columns(columns: list[ExportColumn], experiment) -> list[ExportColumn]:
-    """Blank the cells, keeping the header, of each column whose feature flag is off for the team."""
-    return [_blank(column) if _is_gated_off(column, team=experiment.team) else column for column in columns]
-
-
-def _is_gated_off(column: ExportColumn, *, team) -> bool:
-    flag = _FLAG_GATED_COLUMNS.get(column.key)
-    return flag is not None and not flag_is_active_for_team(team, flag)
-
-
-def _blank(column: ExportColumn) -> ExportColumn:
-    if column.from_session is not None:
-        return replace(column, from_session=lambda s: "", prefetch=())
-    return replace(column, from_message=lambda m, e, t: "", prefetch=())
-
-
 def _message_id_chunks(chat_ids: list[int]) -> Iterator[list[int]]:
     """Yield the ids of the messages in ``chat_ids`` in pk order, EXPORT_CHUNK_SIZE at a time.
 
@@ -305,7 +282,7 @@ def generate_export_rows(
 
     ``columns`` is a list of column keys to include (see ``EXPORT_COLUMNS``); ``None`` includes all.
     """
-    export_columns = _gate_flagged_columns(resolve_export_columns(columns), experiment)
+    export_columns = resolve_export_columns(columns)
     yield _get_export_header(columns=export_columns, translation_language=translation_language)
 
     chat_ids = list(sessions_queryset.values_list("chat_id", flat=True))

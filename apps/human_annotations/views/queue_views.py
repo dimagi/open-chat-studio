@@ -10,14 +10,13 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import Count, Exists, OuterRef, Prefetch, Subquery, Sum
 from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import CreateView, DetailView, TemplateView, UpdateView
 from django_tables2 import LazyPaginator, SingleTableView
-from waffle import flag_is_active
 
 from apps.annotations.prefetch import attach_chat_tagged_items
 from apps.channels.models import ChannelPlatform
@@ -28,7 +27,6 @@ from apps.experiments.models import ExperimentSession
 from apps.filters.models import FilterSet
 from apps.human_annotations.filters import AnnotationItemFilter, AnnotationSessionFilter
 from apps.teams.decorators import login_and_team_required
-from apps.teams.flags import Flags
 from apps.teams.mixins import LoginAndTeamRequiredMixin
 from apps.web.dynamic_filters.datastructures import FilterParams
 
@@ -393,11 +391,6 @@ class AddSessionsToQueue(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Vie
 
 class AddSessionToQueueFromSession(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View):
     permission_required = "human_annotations.add_annotationitem"
-
-    def dispatch(self, request, *args, **kwargs):
-        if not flag_is_active(request, Flags.HUMAN_ANNOTATIONS.slug):
-            raise Http404
-        return super().dispatch(request, *args, **kwargs)
 
     def get(self, request, team_slug: str, session_id: str):
         session = get_object_or_404(ExperimentSession, external_id=session_id, team=request.team)

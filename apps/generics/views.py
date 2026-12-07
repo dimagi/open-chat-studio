@@ -2,7 +2,6 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.template.response import TemplateResponse
 from django.utils.translation import gettext
-from waffle import flag_is_active
 
 from apps.annotations.models import Tag
 from apps.annotations.prefetch import chat_tagged_items_prefetch
@@ -13,7 +12,6 @@ from apps.events.tables import SchedulesTable
 from apps.experiments.decorators import experiment_session_view
 from apps.experiments.models import ExperimentSession
 from apps.human_annotations.models import AnnotationItem
-from apps.teams.flags import Flags
 from apps.utils.time import seconds_to_human
 
 
@@ -23,13 +21,9 @@ def render_session_details(request, team_slug, experiment_id, session_id, active
     )
     experiment = request.experiment
     participant = session.participant
-    annotation_queue_names = []
-    if flag_is_active(request, Flags.HUMAN_ANNOTATIONS.slug):
-        annotation_queue_names = list(
-            AnnotationItem.objects.filter(session=session, queue__team=session.team).values_list(
-                "queue__name", flat=True
-            )
-        )
+    annotation_queue_names = list(
+        AnnotationItem.objects.filter(session=session, queue__team=session.team).values_list("queue__name", flat=True)
+    )
     # Usage/cost is team-internal: participants viewing their own session (no team
     # membership) don't see it.
     show_usage_summary = bool(request.team_membership)

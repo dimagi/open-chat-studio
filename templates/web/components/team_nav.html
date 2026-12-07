@@ -133,54 +133,46 @@
     </li>
     {% endif %}
   {% endflag %}
-  {% flag "flag_evaluations" %}
-    {% if perms.evaluations.view_evaluationconfig %}
-    <li>
-      <a href="{% url 'evaluations:home' request.team.slug %}" {% if active_tab == 'evaluations' %}class="menu-active"{% endif %}>
-        <i class="fa-solid fa-chart-simple"></i>
-        {% translate "Evaluations" %}<span class="badge badge-sm">new!</span>
-      </a>
-      <ul>
-        <li>
-          <a href="{% url 'evaluations:evaluator_home' request.team.slug %}"
-             {% if active_tab == 'evaluators' %}class="menu-active"{% endif %}>
-            <i class="fa fa-clipboard-check fa-fw"></i>
-            {% translate "Evaluators" %}
-          </a>
-        </li>
-        <li>
-          <a href="{% url 'evaluations:dataset_home' request.team.slug %}"
-             {% if active_tab == 'evaluation_datasets' %}class="menu-active"{% endif %}>
-            <i class="fa fa-database fa-fw"></i>
-            {% translate "Datasets" %}
-          </a>
-        </li>
-        {% flag "flag_assessments_concordance" %}
-          {% flag "flag_human_annotations" %}
-            {% if perms.human_annotations.view_annotationqueue %}
-              <li>
-                <a href="{% url 'assessments:concordance' request.team.slug %}"
-                   {% if request.resolver_match.url_name == 'concordance' %}class="menu-active"{% endif %}>
-                  <i class="fa-solid fa-scale-balanced fa-fw"></i>
-                  {% translate "Concordance" %}
-                </a>
-              </li>
-            {% endif %}
-          {% endflag %}
-        {% endflag %}
-      </ul>
-    </li>
-    {% endif %}
-  {% endflag %}
-  {% flag "flag_human_annotations" %}
-    {% if perms.human_annotations.view_annotationqueue %}
+  {% if perms.evaluations.view_evaluationconfig %}
+  <li>
+    <a href="{% url 'evaluations:home' request.team.slug %}" {% if active_tab == 'evaluations' %}class="menu-active"{% endif %}>
+      <i class="fa-solid fa-chart-simple"></i>
+      {% translate "Evaluations" %}<span class="badge badge-sm">new!</span>
+    </a>
+    <ul>
       <li>
-        <a href="{% url 'human_annotations:queue_home' request.team.slug %}"
-           {% if active_tab == 'annotation_queues' %}class="menu-active"{% endif %}>
-          <i class="fa-solid fa-pen-to-square"></i>
-          {% translate "Annotations" %}
+        <a href="{% url 'evaluations:evaluator_home' request.team.slug %}"
+           {% if active_tab == 'evaluators' %}class="menu-active"{% endif %}>
+          <i class="fa fa-clipboard-check fa-fw"></i>
+          {% translate "Evaluators" %}
         </a>
       </li>
-    {% endif %}
-  {% endflag %}
+      <li>
+        <a href="{% url 'evaluations:dataset_home' request.team.slug %}"
+           {% if active_tab == 'evaluation_datasets' %}class="menu-active"{% endif %}>
+          <i class="fa fa-database fa-fw"></i>
+          {% translate "Datasets" %}
+        </a>
+      </li>
+      {% if perms.human_annotations.view_annotationqueue %}
+        <li>
+          <a href="{% url 'assessments:concordance' request.team.slug %}"
+             {% if request.resolver_match.url_name == 'concordance' %}class="menu-active"{% endif %}>
+            <i class="fa-solid fa-scale-balanced fa-fw"></i>
+            {% translate "Concordance" %}
+          </a>
+        </li>
+      {% endif %}
+    </ul>
+  </li>
+  {% endif %}
+  {% if perms.human_annotations.view_annotationqueue %}
+    <li>
+      <a href="{% url 'human_annotations:queue_home' request.team.slug %}"
+         {% if active_tab == 'annotation_queues' %}class="menu-active"{% endif %}>
+        <i class="fa-solid fa-pen-to-square"></i>
+        {% translate "Annotations" %}
+      </a>
+    </li>
+  {% endif %}
 {% endif %}
