@@ -21,9 +21,13 @@ def render_session_details(request, team_slug, experiment_id, session_id, active
     )
     experiment = request.experiment
     participant = session.participant
-    annotation_queue_names = list(
-        AnnotationItem.objects.filter(session=session, queue__team=session.team).values_list("queue__name", flat=True)
-    )
+    annotation_queue_names = []
+    if request.user.has_perm("human_annotations.add_annotationitem"):
+        annotation_queue_names = list(
+            AnnotationItem.objects.filter(session=session, queue__team=session.team).values_list(
+                "queue__name", flat=True
+            )
+        )
     # Usage/cost is team-internal: participants viewing their own session (no team
     # membership) don't see it.
     show_usage_summary = bool(request.team_membership)

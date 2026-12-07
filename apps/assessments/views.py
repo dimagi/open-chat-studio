@@ -2,6 +2,8 @@ import csv
 from dataclasses import dataclass
 from typing import Any
 
+from django.contrib.auth.decorators import permission_required
+from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.contenttypes.models import ContentType
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
@@ -219,8 +221,12 @@ def _build_concordance_rows(
     }
 
 
-class ConcordanceView(LoginAndTeamRequiredMixin, TemplateView):
+CONCORDANCE_PERMISSIONS = ("evaluations.view_evaluationconfig", "human_annotations.view_annotationqueue")
+
+
+class ConcordanceView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, TemplateView):
     template_name = "assessments/concordance.html"
+    permission_required = CONCORDANCE_PERMISSIONS
 
     def get_context_data(self, team_slug: str, **kwargs) -> dict[str, Any]:  # ty: ignore[incompatible-method-override]
         team = self.request.team
@@ -295,6 +301,7 @@ class ConcordanceView(LoginAndTeamRequiredMixin, TemplateView):
 
 
 @login_and_team_required
+@permission_required(CONCORDANCE_PERMISSIONS, raise_exception=True)
 def export_concordance_csv(request: HttpRequest, team_slug: str) -> HttpResponse:
     """Export concordance results as CSV.
 

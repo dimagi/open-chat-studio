@@ -15,7 +15,7 @@ from apps.utils.factories.evaluations import (
 )
 from apps.utils.factories.experiment import ExperimentSessionFactory
 from apps.utils.factories.human_annotations import AnnotationItemFactory, AnnotationQueueFactory
-from apps.utils.factories.team import TeamWithUsersFactory
+from apps.utils.factories.team import MembershipFactory, TeamWithUsersFactory
 
 
 def _make_concordance_data(team):
@@ -141,3 +141,18 @@ def test_export_concordance_csv_missing_params(client):
     url = reverse("assessments:concordance_export", args=[team.slug])
     response = client.get(url)
     assert response.status_code == 404
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    "url_name",
+    [pytest.param("assessments:concordance", id="view"), pytest.param("assessments:concordance_export", id="export")],
+)
+def test_concordance_requires_evaluation_and_annotation_permissions(client, url_name):
+    team = TeamWithUsersFactory.create()
+    membership = MembershipFactory.create(team=team, groups=[])
+    client.force_login(membership.user)
+
+    response = client.get(reverse(url_name, args=[team.slug]))
+
+    assert response.status_code == 403
