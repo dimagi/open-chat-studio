@@ -749,3 +749,28 @@ def test_export_column_keys_for_user_keeps_only_selected_keys():
     user = Mock(has_perm=Mock(return_value=True))
 
     assert export_column_keys_for_user(user, ["message_content", "message_id"]) == ["message_id", "message_content"]
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    "can_view_queues", [pytest.param(True, id="can-view-queues"), pytest.param(False, id="cannot-view-queues")]
+)
+def test_export_for_a_user_includes_annotation_queues_only_with_permission(can_view_queues):
+    session = _session_with_one_message()
+    team = session.team
+    AnnotationItemFactory.create(
+        queue=AnnotationQueueFactory.create(team=team, name="Tone"), team=team, session=session
+    )
+    user = Mock(has_perm=Mock(return_value=can_view_queues))
+
+    header, row = list(
+        generate_export_rows(
+            session.experiment, session.experiment.sessions.all(), columns=export_column_keys_for_user(user)
+        )
+    )
+
+    exported = dict(zip(header, row, strict=True))
+    if can_view_queues:
+        assert exported["Annotation Queues"] == "Tone (Pending)"
+    else:
+        assert "Annotation Queues" not in exported
