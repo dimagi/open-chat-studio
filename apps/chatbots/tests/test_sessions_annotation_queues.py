@@ -1,5 +1,7 @@
 """The sessions table shows each session's annotation queues as badges."""
 
+from unittest.mock import patch
+
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -11,6 +13,7 @@ from apps.utils.factories.experiment import ExperimentSessionFactory
 from apps.utils.factories.human_annotations import AnnotationItemFactory, AnnotationQueueFactory
 
 COLUMN_HEADER = "Annotation Queues"
+ATTACH_ITEMS = "apps.chatbots.views.chatbot_views.attach_session_annotation_items"
 
 
 @pytest.fixture()
@@ -75,8 +78,8 @@ def test_participant_sessions_table_never_shows_the_column(client, logged_in_tea
 
 
 @pytest.mark.django_db()
-def test_queue_badges_query_count_does_not_grow_with_row_count(client, logged_in_team):
-    """The queue badges are fetched once per page, however many rows the page has."""
+def test_queue_badges_cost_one_query_regardless_of_row_count(client, logged_in_team):
+    """The queue badges add a single query per page, however many rows the page has."""
     team = logged_in_team
     queue = AnnotationQueueFactory.create(team=team, name="Safety QA")
 
@@ -86,12 +89,17 @@ def test_queue_badges_query_count_does_not_grow_with_row_count(client, logged_in
             _all_sessions(client, team)
         return len(queries)
 
+    def queries_added_by_the_badges():
+        with patch(ATTACH_ITEMS, side_effect=lambda rows: rows):
+            without_badges = page_queries()
+        return page_queries() - without_badges
+
     AnnotationItemFactory.create(queue=queue, team=team, session=_session(team))
-    one_row = page_queries()
+    one_row = queries_added_by_the_badges()
     for _ in range(3):
         AnnotationItemFactory.create(queue=queue, team=team, session=_session(team))
 
-    assert page_queries() == one_row
+    assert queries_added_by_the_badges() == one_row == 1
 
 
 @pytest.mark.django_db()
