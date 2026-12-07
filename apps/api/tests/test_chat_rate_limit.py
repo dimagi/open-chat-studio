@@ -1,6 +1,7 @@
 """Rate limiting behaviour for the embedded widget chat endpoints."""
 
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 from django.core.cache import cache as default_cache
@@ -21,6 +22,7 @@ from apps.api.views.chat import (
     chat_upload_file,
 )
 from apps.oauth.models import OAuth2AccessToken, OAuth2Application
+from apps.teams.utils import get_current_team
 from apps.utils.factories.experiment import ExperimentSessionFactory
 from apps.utils.factories.team import TeamWithUsersFactory
 from apps.utils.logging import ContextVarFilter
@@ -149,3 +151,59 @@ def test_exempt_team_session_is_never_blocked(api_client, widget_session):
         response = api_client.get(url)
 
     assert response.status_code != 429
+
+
+ADMISSION_TEAM = SimpleNamespace(pk=1, slug="admission")
+CHANNEL_TEAM = SimpleNamespace(pk=2, slug="channel")
+SESSION_TEAM = SimpleNamespace(pk=3, slug="session")
+
+
+@pytest.mark.parametrize(
+    ("admission", "session", "expected"),
+    [
+        pytest.param(
+            SimpleNamespace(team=ADMISSION_TEAM, channel=SimpleNamespace(team=CHANNEL_TEAM)),
+            SimpleNamespace(team=SESSION_TEAM),
+            ADMISSION_TEAM,
+            id="admission-team",
+        ),
+        pytest.param(
+            SimpleNamespace(team=None, channel=SimpleNamespace(team=CHANNEL_TEAM)),
+            SimpleNamespace(team=SESSION_TEAM),
+            CHANNEL_TEAM,
+            id="admission-channel-team",
+        ),
+        pytest.param(
+            SimpleNamespace(team=None, channel=None),
+            SimpleNamespace(team=SESSION_TEAM),
+            SESSION_TEAM,
+            id="session-team",
+        ),
+        pytest.param(None, SimpleNamespace(team=SESSION_TEAM), SESSION_TEAM, id="no-admission"),
+        pytest.param(SimpleNamespace(team=None, channel=None), None, None, id="no-team"),
+    ],
+)
+def test_chat_throttle_team_fallbacks(admission, session, expected):
+    """The chatbot's team is taken from the admission, then its channel, then the session."""
+    request = SimpleNamespace(team=None, chat_admission=admission)
+    view = SimpleNamespace(kwargs={"session_id": "abc"})
+
+    with mock.patch("apps.api.throttling.get_experiment_session_cached", return_value=session):
+        team = ChatAPIRateThrottle().team(request, view)
+
+    assert team is expected
+    assert request.team is expected
+    assert get_current_team() is expected
+
+
+def test_chat_throttle_keeps_a_team_the_request_already_has():
+    """A team set by the authenticator wins over the chatbot's team."""
+    request_team = SimpleNamespace(pk=4, slug="request")
+    request = SimpleNamespace(team=request_team, chat_admission=SimpleNamespace(team=ADMISSION_TEAM, channel=None))
+
+    with mock.patch("apps.api.throttling.get_experiment_session_cached") as get_session:
+        team = ChatAPIRateThrottle().team(request, SimpleNamespace(kwargs={}))
+
+    assert team is request_team
+    assert request.team is request_team
+    get_session.assert_not_called()
