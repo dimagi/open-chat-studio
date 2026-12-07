@@ -176,8 +176,8 @@ Turn it on for specific teams to lift limits for one customer, for instance whil
 legitimate spike. Turn it on for everyone as a near-global kill switch, which stops counting and
 enforcement without a deploy or a restart.
 
-The per-team form resolves the team from the request. On the Chat API, whose callers are usually
-anonymous widget visitors, that is the team that owns the chatbot or session. Surfaces that only learn the team after the
+The per-team form resolves the team from the request. On the Chat API, when the request carries no
+team of its own, as with anonymous widget visitors, it is the team that owns the chatbot or session. Surfaces that only learn the team after the
 view has done its own lookup, the provider webhooks among them, are not reached by it, and only
 the everyone-on form applies there.
 
