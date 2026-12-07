@@ -21,6 +21,8 @@ class APIRateThrottle(BaseThrottle):
     _wait = None
 
     def allow_request(self, request, view):
+        # Resolved before is_exempt: a subclass may attach the team to the request here,
+        # and the per-team exemption flag reads it from there.
         team = self.team(request, view)
         if is_exempt(request):
             return True
