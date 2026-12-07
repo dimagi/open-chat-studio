@@ -166,6 +166,18 @@ def test_sessions_panel_does_not_offer_the_participant_blocked_filter(client, te
 
 
 @pytest.mark.django_db()
+def test_sessions_panel_offers_the_annotation_queue_filter_to_users_who_can_view_queues(client, team_with_users):
+    participant = ParticipantFactory.create(team=team_with_users)
+    user = team_with_users.members.first()
+    client.login(username=user.username, password="password")
+    url = reverse("participants:single-participant-home", args=[team_with_users.slug, participant.id])
+
+    response = client.get(url)
+
+    assert "annotation_queue" in response.context["df_filter_columns"]
+
+
+@pytest.mark.django_db()
 def test_sessions_panel_forwards_the_chatbot_filter_to_the_lazy_load_url(client, team_with_users):
     """Pill clicks don't remount the Alpine filter widget, so this panel must forward `?chatbot=` itself."""
     participant = ParticipantFactory.create(team=team_with_users)
