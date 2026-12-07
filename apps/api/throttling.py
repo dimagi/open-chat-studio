@@ -9,7 +9,7 @@ from rest_framework.throttling import BaseThrottle
 from apps.api.admission import ChatEntryPoint, chat_entry_point_for_request, get_chat_admission
 from apps.api.exceptions import ChatAdmissionError
 from apps.api.models import UserAPIKey
-from apps.channels.utils import get_experiment_session_cached
+from apps.experiments.services import get_experiment_session_cached
 from apps.oauth.models import OAuth2AccessToken
 from apps.teams.helpers import set_request_attrs
 from apps.teams.utils import set_current_team
