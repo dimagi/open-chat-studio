@@ -19,7 +19,7 @@ from apps.api.authentication import channel_origin_allowed, embed_key_authorizes
 from apps.api.exceptions import ChatAdmissionError
 from apps.api.session_tokens import parse_session_token, session_token_expired
 from apps.channels.models import WidgetAuthLevel
-from apps.channels.utils import get_experiment_session_cached
+from apps.experiments.services import get_experiment_session_cached
 from apps.oauth.permissions import is_client_credentials_request
 from apps.teams.helpers import get_team_membership_for_request, set_request_attrs
 from apps.teams.utils import set_current_team

@@ -7,8 +7,9 @@ from rest_framework.exceptions import AuthenticationFailed, ParseError
 from apps.api.admission import ChatCredentialKind
 from apps.api.exceptions import ChatApiAccessDenied
 from apps.channels.models import ChannelPlatform, CredentialMode, ExperimentChannel
-from apps.channels.utils import extract_domain_from_headers, get_experiment_session_cached, validate_domain
+from apps.channels.utils import extract_domain_from_headers, validate_domain
 from apps.experiments.models import Experiment
+from apps.experiments.services import get_experiment_session_cached
 from apps.oauth.models import OAuth2AccessToken
 from apps.oauth.permissions import validated_machine_token
 from apps.teams.utils import set_current_team

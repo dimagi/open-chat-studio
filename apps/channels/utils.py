@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from django.conf import settings
@@ -9,10 +10,11 @@ from django.core.validators import validate_domain_name  # ty: ignore[missing-mo
 
 from apps.channels.exceptions import ExperimentChannelException
 from apps.channels.models import ChannelPlatform, ExperimentChannel
-from apps.experiments.models import Experiment, ExperimentSession
+
+if TYPE_CHECKING:
+    from apps.experiments.models import Experiment
 
 ALL_DOMAINS = "*"
-WIDGET_SESSION_CACHE_TTL = 300
 WIDGET_EMBED_KEY_CACHE_TTL = 300
 MAX_EMAIL_REFERENCES = 50
 
@@ -91,43 +93,6 @@ def validate_domain_or_wildcard(value):
     """Validate domain name, allowing wildcard subdomains (*.example.com)"""
     domain_part = value[2:] if value.startswith("*.") else value
     validate_domain_name(domain_part)
-
-
-def _get_experiment_session_cache_key(session_id: str) -> str:
-    """Generate cache key for widget session."""
-    return f"WIDGET_SESSION:{session_id}"
-
-
-def delete_experiment_session_cached(session_id: str) -> None:
-    """Invalidate widget session cache."""
-    if session_id:
-        cache.delete(_get_experiment_session_cache_key(session_id))
-
-
-def get_experiment_session_cached(session_id: str) -> ExperimentSession | None:
-    """
-    Get widget session from cache or database.
-
-    Returns cached session if available, otherwise fetches from database
-    and caches the result.
-    """
-    if not session_id:
-        return None
-
-    cache_key = _get_experiment_session_cache_key(session_id)
-
-    if session := cache.get(cache_key):
-        return session
-
-    try:
-        session = ExperimentSession.objects.select_related("experiment_channel", "experiment", "participant").get(
-            external_id=session_id,
-            experiment__is_archived=False,
-        )
-        cache.set(cache_key, session, WIDGET_SESSION_CACHE_TTL)
-        return session
-    except ExperimentSession.DoesNotExist:
-        return None
 
 
 def _get_widget_embed_key_cache_key(chatbot_id: str) -> str:
