@@ -98,7 +98,7 @@ def _sessions_panel_context(
     total_session_count = ExperimentSession.objects.filter(team=team, participant=participant).count()
     filter_context = get_filter_context_data(
         team=team,
-        columns=ParticipantSessionFilter.columns(team),
+        columns=ParticipantSessionFilter.columns(team, user=request.user),
         filter_class=ParticipantSessionFilter,
         table_url=reverse("chatbots:participant_sessions_list", args=[team.slug, participant.id]),
         table_container_id="participant-sessions-table",

@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db.models import Exists, OuterRef, Q, QuerySet
+from pydantic import Field
 
 from apps.experiments.models import Experiment, SessionStatus
 from apps.human_annotations.models import AnnotationItem, AnnotationQueue
@@ -67,6 +68,7 @@ class AnnotationQueueFilter(ChoiceColumnFilter):
     query_param: str = "annotation_queue"
     column: str = "annotation_queue"
     label: str = "Annotation Queue"
+    required_permission: str | None = Field(default="human_annotations.view_annotationqueue", exclude=True)
     description: str = (
         "Filter by annotation queue membership. Values are numeric queue IDs, or the fixed value "
         f"'{NOT_IN_ANY_QUEUE}' for sessions that are in no queue. Call get_filter_options('annotation_queue') "

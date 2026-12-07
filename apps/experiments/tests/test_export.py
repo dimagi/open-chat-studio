@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, Mock, patch
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from waffle.testutils import override_flag
 
 from apps.chat.models import ChatMessage, ChatMessageType, ModerationStatus
 from apps.experiments import export as export_mod
@@ -17,6 +16,7 @@ from apps.experiments.export import (
     UTF8_BOM,
     _build_message_queryset,
     _SessionCache,
+    export_column_keys_for_user,
     export_rows_to_csv_stream,
     generate_export_rows,
     resolve_export_columns,
@@ -312,7 +312,6 @@ def test_trace_id_resolved_per_message_trace_info():
     with (
         patch("apps.experiments.export.ChatMessage.objects", mock_messages_qs),
         patch("apps.experiments.export._message_id_chunks", return_value=[[1, 2, 3, 4]]),
-        patch("apps.experiments.export.flag_is_active_for_team", return_value=True),
     ):
         csv_text = _export_csv_text(experiment, MagicMock())
         rows = list(csv.reader(io.StringIO(csv_text), delimiter=","))
@@ -659,10 +658,9 @@ def _session_with_one_message():
 
 def _export_value(session, label):
     """The exported cell under `label` for the session's single row."""
-    with override_flag("flag_human_annotations", active=True):
-        header, row = list(
-            generate_export_rows(session.experiment, session.experiment.sessions.all(), columns=["annotation_queues"])
-        )
+    header, row = list(
+        generate_export_rows(session.experiment, session.experiment.sessions.all(), columns=["annotation_queues"])
+    )
     return dict(zip(header, row, strict=True))[label]
 
 
@@ -719,25 +717,60 @@ def test_annotation_queues_column_does_not_query_per_session():
                 queue=AnnotationQueueFactory.create(team=experiment.team), team=experiment.team, session=session
             )
         sessions = ExperimentSession.objects.filter(experiment=experiment)
-        with override_flag("flag_human_annotations", active=True), CaptureQueriesContext(connection) as queries:
+        with CaptureQueriesContext(connection) as queries:
             list(generate_export_rows(experiment, sessions, columns=["annotation_queues"]))
         return len(queries)
 
     assert export_queries(1) == export_queries(3)
 
 
+@pytest.mark.parametrize(
+    ("can_view_queues", "keys", "expected_has_queues"),
+    [
+        pytest.param(True, None, True, id="all-columns-with-permission"),
+        pytest.param(False, None, False, id="all-columns-without-permission"),
+        pytest.param(True, ["message_id", "annotation_queues"], True, id="selected-with-permission"),
+        pytest.param(False, ["message_id", "annotation_queues"], False, id="selected-without-permission"),
+    ],
+)
+def test_export_column_keys_for_user_drops_annotation_queues_without_permission(
+    can_view_queues, keys, expected_has_queues
+):
+    user = Mock(has_perm=Mock(return_value=can_view_queues))
+
+    allowed = export_column_keys_for_user(user, keys)
+
+    assert ("annotation_queues" in allowed) is expected_has_queues
+    assert "message_id" in allowed
+    user.has_perm.assert_any_call("human_annotations.view_annotationqueue")
+
+
+def test_export_column_keys_for_user_keeps_only_selected_keys():
+    user = Mock(has_perm=Mock(return_value=True))
+
+    assert export_column_keys_for_user(user, ["message_content", "message_id"]) == ["message_id", "message_content"]
+
+
 @pytest.mark.django_db()
-def test_annotation_queues_column_is_empty_when_the_flag_is_off():
-    """Queue items created before the flag was turned off do not reach the export."""
+@pytest.mark.parametrize(
+    "can_view_queues", [pytest.param(True, id="can-view-queues"), pytest.param(False, id="cannot-view-queues")]
+)
+def test_export_for_a_user_includes_annotation_queues_only_with_permission(can_view_queues):
     session = _session_with_one_message()
     team = session.team
     AnnotationItemFactory.create(
         queue=AnnotationQueueFactory.create(team=team, name="Tone"), team=team, session=session
     )
+    user = Mock(has_perm=Mock(return_value=can_view_queues))
 
-    with override_flag("flag_human_annotations", active=False):
-        header, row = list(
-            generate_export_rows(session.experiment, session.experiment.sessions.all(), columns=["annotation_queues"])
+    header, row = list(
+        generate_export_rows(
+            session.experiment, session.experiment.sessions.all(), columns=export_column_keys_for_user(user)
         )
+    )
 
-    assert dict(zip(header, row, strict=True))["Annotation Queues"] == ""
+    exported = dict(zip(header, row, strict=True))
+    if can_view_queues:
+        assert exported["Annotation Queues"] == "Tone (Pending)"
+    else:
+        assert "Annotation Queues" not in exported

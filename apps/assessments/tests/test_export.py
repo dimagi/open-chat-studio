@@ -3,7 +3,6 @@ import io
 
 import pytest
 from django.urls import reverse
-from waffle.testutils import override_flag
 
 from apps.assessments.score_writers import write_scores_from_evaluation_result
 from apps.evaluations.models import EvaluationResult
@@ -16,18 +15,7 @@ from apps.utils.factories.evaluations import (
 )
 from apps.utils.factories.experiment import ExperimentSessionFactory
 from apps.utils.factories.human_annotations import AnnotationItemFactory, AnnotationQueueFactory
-from apps.utils.factories.team import TeamWithUsersFactory
-
-
-@pytest.fixture()
-def concordance_flags():
-    """Enable all three feature flags required by the concordance views."""
-    with (
-        override_flag("flag_assessments_concordance", active=True),
-        override_flag("flag_evaluations", active=True),
-        override_flag("flag_human_annotations", active=True),
-    ):
-        yield
+from apps.utils.factories.team import MembershipFactory, TeamWithUsersFactory
 
 
 def _make_concordance_data(team):
@@ -63,7 +51,7 @@ def _make_concordance_data(team):
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv(client, concordance_flags):
+def test_export_concordance_csv(client):
     team = TeamWithUsersFactory.create()
     user = team.members.first()
     client.force_login(user)
@@ -87,7 +75,7 @@ def test_export_concordance_csv(client, concordance_flags):
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv_neutralizes_formula_label_values(client, concordance_flags):
+def test_export_concordance_csv_neutralizes_formula_label_values(client):
     # Binary labels are user-controlled and land in the CSV via Score.value_string;
     # a label starting with = would execute as a formula when opened in Excel/Sheets.
     team = TeamWithUsersFactory.create()
@@ -145,7 +133,7 @@ def test_export_concordance_csv_neutralizes_formula_label_values(client, concord
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv_missing_params(client, concordance_flags):
+def test_export_concordance_csv_missing_params(client):
     team = TeamWithUsersFactory.create()
     user = team.members.first()
     client.force_login(user)
@@ -153,3 +141,18 @@ def test_export_concordance_csv_missing_params(client, concordance_flags):
     url = reverse("assessments:concordance_export", args=[team.slug])
     response = client.get(url)
     assert response.status_code == 404
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    "url_name",
+    [pytest.param("assessments:concordance", id="view"), pytest.param("assessments:concordance_export", id="export")],
+)
+def test_concordance_requires_evaluation_and_annotation_permissions(client, url_name):
+    team = TeamWithUsersFactory.create()
+    membership = MembershipFactory.create(team=team, groups=[])
+    client.force_login(membership.user)
+
+    response = client.get(reverse(url_name, args=[team.slug]))
+
+    assert response.status_code == 403
