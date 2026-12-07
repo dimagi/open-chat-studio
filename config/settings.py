@@ -1121,7 +1121,6 @@ COLLECTION_ROW_IMPORT_MAX_ROWS = 10000
 COLLECTION_ROW_IMPORT_MAX_ROW_TOKENS = 2000
 
 # Hybrid search: lexical retrieval fused with dense retrieval by Reciprocal Rank Fusion.
-# Gated per-team by the `flag_hybrid_search` waffle flag; when inactive, retrieval stays dense-only.
 # The per-collection knobs (search language, dense weight, candidate pool) live on Collection
 # rather than here: a setting used as a field default is copied into each row at creation, so
 # changing it would need a migration to take effect and would not be a setting in any useful sense.
