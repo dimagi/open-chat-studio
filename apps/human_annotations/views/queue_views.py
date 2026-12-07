@@ -283,7 +283,7 @@ class AddSessionsToQueue(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Vie
         sessions_count_url = reverse("human_annotations:queue_sessions_count", args=[team_slug, pk])
         filter_context = get_filter_context_data(
             request.team,
-            columns=AnnotationSessionFilter.columns(request.team),
+            columns=AnnotationSessionFilter.columns(request.team, user=request.user),
             filter_class=AnnotationSessionFilter,
             table_url=table_url,
             table_container_id="sessions-table",

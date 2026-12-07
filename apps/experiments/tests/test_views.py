@@ -711,7 +711,7 @@ def test_generate_chat_export_enqueues_serializable_query_params(delay_mock, exp
             ["message_id", "message_content", "participant_data"],
             id="selected_columns",
         ),
-        pytest.param({}, None, id="no_columns_field_means_all"),
+        pytest.param({}, [column.key for column in EXPORT_COLUMNS], id="no_columns_field_means_all"),
     ],
 )
 def test_generate_chat_export_passes_selected_columns(delay_mock, post_data, expected_columns, experiment, client):

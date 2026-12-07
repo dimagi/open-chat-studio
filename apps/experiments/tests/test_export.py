@@ -16,6 +16,7 @@ from apps.experiments.export import (
     UTF8_BOM,
     _build_message_queryset,
     _SessionCache,
+    export_column_keys_for_user,
     export_rows_to_csv_stream,
     generate_export_rows,
     resolve_export_columns,
@@ -721,3 +722,30 @@ def test_annotation_queues_column_does_not_query_per_session():
         return len(queries)
 
     assert export_queries(1) == export_queries(3)
+
+
+@pytest.mark.parametrize(
+    ("can_view_queues", "keys", "expected_has_queues"),
+    [
+        pytest.param(True, None, True, id="all-columns-with-permission"),
+        pytest.param(False, None, False, id="all-columns-without-permission"),
+        pytest.param(True, ["message_id", "annotation_queues"], True, id="selected-with-permission"),
+        pytest.param(False, ["message_id", "annotation_queues"], False, id="selected-without-permission"),
+    ],
+)
+def test_export_column_keys_for_user_drops_annotation_queues_without_permission(
+    can_view_queues, keys, expected_has_queues
+):
+    user = Mock(has_perm=Mock(return_value=can_view_queues))
+
+    allowed = export_column_keys_for_user(user, keys)
+
+    assert ("annotation_queues" in allowed) is expected_has_queues
+    assert "message_id" in allowed
+    user.has_perm.assert_any_call("human_annotations.view_annotationqueue")
+
+
+def test_export_column_keys_for_user_keeps_only_selected_keys():
+    user = Mock(has_perm=Mock(return_value=True))
+
+    assert export_column_keys_for_user(user, ["message_content", "message_id"]) == ["message_id", "message_content"]

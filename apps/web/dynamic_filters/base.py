@@ -95,13 +95,13 @@ class MultiColumnFilter:
                 )
 
     @classmethod
-    def available_filters(cls, team) -> list[ColumnFilter]:
-        """The filters `team` may use: those with no `required_flag`, or whose flag is active for it."""
-        return [f for f in cls.filters if f.is_available_for(team)]
+    def available_filters(cls, team, user=None) -> list[ColumnFilter]:
+        """The filters `user` may use in `team`: see `ColumnFilter.is_available_for`."""
+        return [f for f in cls.filters if f.is_available_for(team, user)]
 
     @classmethod
     def columns(cls, team, **kwargs) -> dict[str, dict]:
-        instances = [f.prepare(team, **kwargs) for f in cls.available_filters(team)]
+        instances = [f.prepare(team, **kwargs) for f in cls.available_filters(team, kwargs.get("user"))]
         return {filter_component.query_param: filter_component.model_dump() for filter_component in instances}
 
     def prepare_queryset(self, queryset):
@@ -144,6 +144,7 @@ class ColumnFilter(BaseModel):
     Attributes:
         query_param: The name of the query parameter used in the URL to identify this filter.
         required_flag: A feature flag that must be active for the team before the filter is offered.
+        required_permission: A permission the user must have before the filter is offered.
     """
 
     query_param: str
@@ -152,15 +153,23 @@ class ColumnFilter(BaseModel):
     column: str | None = None
     description: str = ""
     required_flag: str | None = Field(default=None, exclude=True)
+    required_permission: str | None = Field(default=None, exclude=True)
 
     @computed_field
     @property
     def operators(self) -> list[Operators]:
         return FIELD_TYPE_FILTERS[self.type]
 
-    def is_available_for(self, team) -> bool:
-        """True when the filter needs no feature flag, or `team` has the flag active."""
-        return self.required_flag is None or flag_is_active_for_team(team, self.required_flag)
+    def is_available_for(self, team, user=None) -> bool:
+        """True when `team` has the filter's feature flag active and `user` has its permission.
+
+        A filter with a `required_permission` is never available without a user.
+        """
+        if self.required_flag is not None and not flag_is_active_for_team(team, self.required_flag):
+            return False
+        if self.required_permission is not None:
+            return user is not None and user.has_perm(self.required_permission)
+        return True
 
     def prepare(self, team, **kwargs) -> ColumnFilter:
         """Return this filter, or a copy with options set -- `filters` lists on
@@ -288,7 +297,7 @@ def _schema_option(option: str | dict[str, Any]) -> str | dict[str, Any]:
     return {"id": option["id"], "label": str(option.get("label", option["id"]))}
 
 
-def get_filter_schema(filter_class: type[MultiColumnFilter], team=None) -> dict[str, dict]:
+def get_filter_schema(filter_class: type[MultiColumnFilter], team=None, user=None) -> dict[str, dict]:
     """Extract static schema from a MultiColumnFilter for use in AI prompts.
 
     Returns a dict keyed by query_param with label, type, description, and operators.
@@ -296,9 +305,9 @@ def get_filter_schema(filter_class: type[MultiColumnFilter], team=None) -> dict[
     as a plain value or an `{"id", "label"}` dict, so agents can use values directly without a tool call.
     Dynamic filters (whose options come from prepare()) have no options entry, signalling that
     get_filter_options must be called to discover valid IDs.
-    Does not call prepare(). When `team` is given, filters whose feature flag is off for it are left out.
+    Does not call prepare(). When `team` is given, filters `user` may not use in it are left out.
     """
-    filters = filter_class.filters if team is None else filter_class.available_filters(team)
+    filters = filter_class.filters if team is None else filter_class.available_filters(team, user)
     schema = {}
     for f in filters:
         entry: dict[str, Any] = {

@@ -60,7 +60,7 @@ from apps.experiments.decorators import (
     verify_session_access_cookie,
 )
 from apps.experiments.email import send_chat_link_email
-from apps.experiments.export import EXPORT_COLUMNS
+from apps.experiments.export import export_column_keys_for_user, export_columns_for_user
 from apps.experiments.forms import (
     ConsentForm,
     TranslateMessagesForm,
@@ -480,14 +480,14 @@ def generate_chat_export(request, team_slug: str, experiment_id: str):
     experiment = get_object_or_404(Experiment, id=experiment_id, team=request.team)
     parsed_url = urlparse(request.htmx.current_url)
     # Empty only for a page loaded before column selection existed; the modal always sends required columns.
-    columns = request.POST.getlist("columns") or None
+    columns = export_column_keys_for_user(request.user, request.POST.getlist("columns") or None)
     task_id = async_export_chat.delay(
         experiment_id=experiment_id, query_params=parsed_url.query, time_zone=timezone, columns=columns
     )
     return TemplateResponse(
         request,
         "experiments/components/exports.html",
-        {"experiment": experiment, "task_id": task_id, "export_columns": EXPORT_COLUMNS},
+        {"experiment": experiment, "task_id": task_id, "export_columns": export_columns_for_user(request.user)},
     )
 
 

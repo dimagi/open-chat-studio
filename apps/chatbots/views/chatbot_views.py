@@ -41,7 +41,12 @@ from apps.events.models import (
 )
 from apps.events.tables import EventsTable
 from apps.experiments.decorators import experiment_session_view, verify_session_access_cookie
-from apps.experiments.export import EXPORT_COLUMNS, export_rows_to_csv_stream, generate_export_rows
+from apps.experiments.export import (
+    export_column_keys_for_user,
+    export_columns_for_user,
+    export_rows_to_csv_stream,
+    generate_export_rows,
+)
 from apps.experiments.filters import (
     ExperimentSessionFilter,
     ParticipantSessionFilter,
@@ -331,7 +336,7 @@ def single_chatbot_home(request, team_slug: str, experiment_id: int):
         "highlight_version_id": request.GET.get("version_id"),
         "usage_summary": usage_summary,
         "broadcast_form": BroadcastMessageForm(experiment),
-        "export_columns": EXPORT_COLUMNS,
+        "export_columns": export_columns_for_user(request.user),
         "breadcrumbs": [
             (_("Chatbots"), reverse("chatbots:chatbots_home", args=[team_slug])),
             (experiment.name, None),
@@ -340,7 +345,7 @@ def single_chatbot_home(request, team_slug: str, experiment_id: int):
     }
     session_table_url = reverse("chatbots:sessions-list", args=(team_slug, experiment_id))
 
-    columns = ExperimentSessionFilter.columns(request.team, single_experiment=experiment)
+    columns = ExperimentSessionFilter.columns(request.team, user=request.user, single_experiment=experiment)
     filter_context = get_filter_context_data(
         request.team,
         columns=columns,
@@ -714,8 +719,8 @@ class ChatbotSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixi
         return table
 
     def _show_annotation_queues(self) -> bool:
-        """Whether this page shows queue membership."""
-        return self.show_annotation_queues
+        """Whether this page shows queue membership: the view opts in and the user can view queues."""
+        return self.show_annotation_queues and self.request.user.has_perm("human_annotations.view_annotationqueue")
 
     def _hidden_columns(self) -> tuple[str, ...]:
         """Columns this request leaves out of the table."""
@@ -773,7 +778,11 @@ def export_chatbot_session_messages(request, team_slug: str, experiment_id: uuid
     session = get_object_or_404(
         ExperimentSession, experiment__public_id=experiment_id, external_id=session_id, team=request.team
     )
-    rows = generate_export_rows(session.experiment, ExperimentSession.objects.filter(id=session.id))
+    rows = generate_export_rows(
+        session.experiment,
+        ExperimentSession.objects.filter(id=session.id),
+        columns=export_column_keys_for_user(request.user),
+    )
     response = StreamingHttpResponse(export_rows_to_csv_stream(rows), content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{session.external_id}_messages_export.csv"'
     download_token = request.GET.get("download_token", "")
@@ -1025,7 +1034,7 @@ class AllSessionsHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templa
         table_url = reverse("chatbots:all_sessions_list", kwargs={"team_slug": team_slug})
         filter_context = get_filter_context_data(
             team=self.request.team,
-            columns=ExperimentSessionFilter.columns(self.request.team),
+            columns=ExperimentSessionFilter.columns(self.request.team, user=self.request.user),
             filter_class=ExperimentSessionFilter,
             table_url=table_url,
             table_container_id="data-table",

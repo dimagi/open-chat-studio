@@ -93,6 +93,8 @@ class ExportColumn:
     from_session: Callable[[ExperimentSession], Any] | None = None
     prefetch: tuple[str, ...] = ()
     required: bool = False
+    permission: str | None = None
+    """A permission the user must have to export this column."""
 
 
 EXPORT_COLUMNS: list[ExportColumn] = [
@@ -116,6 +118,7 @@ EXPORT_COLUMNS: list[ExportColumn] = [
         label="Annotation Queues",
         from_session=lambda s: neutralize_csv_formula(_format_annotation_queues(s.annotation_items.all())),
         prefetch=("chat__experiment_session__annotation_items__queue",),
+        permission="human_annotations.view_annotationqueue",
     ),
     ExportColumn(
         key="session_comments",
@@ -174,6 +177,20 @@ def resolve_export_columns(keys: Iterable[str] | None = None) -> list[ExportColu
         return list(EXPORT_COLUMNS)
     selected = set(keys)
     return [column for column in EXPORT_COLUMNS if column.required or column.key in selected]
+
+
+def export_columns_for_user(user) -> list[ExportColumn]:
+    """The columns `user` may export."""
+    return [column for column in EXPORT_COLUMNS if column.permission is None or user.has_perm(column.permission)]
+
+
+def export_column_keys_for_user(user, keys: Iterable[str] | None = None) -> list[str]:
+    """The keys in `keys` (all columns when ``None``) that `user` may export."""
+    allowed = [column.key for column in export_columns_for_user(user)]
+    if keys is None:
+        return allowed
+    selected = set(keys)
+    return [key for key in allowed if key in selected]
 
 
 def _message_id_chunks(chat_ids: list[int]) -> Iterator[list[int]]:

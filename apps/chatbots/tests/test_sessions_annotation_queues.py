@@ -3,14 +3,17 @@
 from unittest.mock import patch
 
 import pytest
+from django.contrib.auth.models import Group
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from apps.human_annotations.models import AnnotationItemStatus
 from apps.human_annotations.prefetch import attach_session_annotation_items
+from apps.teams.backends import CHAT_VIEWER_GROUP
 from apps.utils.factories.experiment import ExperimentSessionFactory
 from apps.utils.factories.human_annotations import AnnotationItemFactory, AnnotationQueueFactory
+from apps.utils.factories.team import MembershipFactory
 
 COLUMN_HEADER = "Annotation Queues"
 ATTACH_ITEMS = "apps.chatbots.views.chatbot_views.attach_session_annotation_items"
@@ -57,6 +60,21 @@ def test_sessions_table_shows_a_badge_per_queue_with_the_item_status(client, log
     assert COLUMN_HEADER in html
     assert "Safety QA · Completed" in html
     assert "Tone · Pending" in html
+
+
+@pytest.mark.django_db()
+def test_annotation_queues_column_is_hidden_from_users_who_cannot_view_queues(client, team_with_users):
+    """A user who can view sessions but not annotation queues never sees the column."""
+    team = team_with_users
+    viewer = MembershipFactory.create(team=team, groups=list(Group.objects.filter(name=CHAT_VIEWER_GROUP)))
+    client.force_login(viewer.user)
+    queue = AnnotationQueueFactory.create(team=team, name="Safety QA")
+    AnnotationItemFactory.create(queue=queue, team=team, session=_session(team))
+
+    html = _all_sessions(client, team)
+
+    assert COLUMN_HEADER not in html
+    assert "Safety QA" not in html
 
 
 @pytest.mark.django_db()

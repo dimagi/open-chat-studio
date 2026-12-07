@@ -61,7 +61,7 @@ class _RuleViewMixin(LoginAndTeamRequiredMixin, PermissionRequiredMixin):
         context.update(
             get_filter_context_data(
                 team,
-                ExperimentSessionFilter.columns(team),
+                ExperimentSessionFilter.columns(team, user=self.request.user),
                 filter_class=ExperimentSessionFilter,
                 table_url="",
                 table_container_id="",

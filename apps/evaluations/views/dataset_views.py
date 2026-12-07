@@ -135,7 +135,7 @@ class EditDataset(LoginAndTeamRequiredMixin, PermissionRequiredMixin, UpdateView
         )
         return get_filter_context_data(
             self.request.team,
-            ExperimentSessionFilter.columns(self.request.team),
+            ExperimentSessionFilter.columns(self.request.team, user=self.request.user),
             filter_class=ExperimentSessionFilter,
             table_url=table_url,
             table_container_id="sessions-table",
@@ -225,7 +225,7 @@ class CreateDataset(LoginAndTeamRequiredMixin, PermissionRequiredMixin, CreateVi
         table_url = reverse("evaluations:dataset_sessions_selection_list", args=[self.request.team.slug])
         return get_filter_context_data(
             self.request.team,
-            columns=ExperimentSessionFilter.columns(self.request.team),
+            columns=ExperimentSessionFilter.columns(self.request.team, user=self.request.user),
             filter_class=ExperimentSessionFilter,
             table_url=table_url,
             table_container_id="sessions-table",
@@ -880,7 +880,7 @@ class EvalDatasetAddSessionsView(LoginAndTeamRequiredMixin, PermissionRequiredMi
         count_url = reverse("evaluations:dataset_sessions_count", args=[team_slug, pk])
         filter_context = get_filter_context_data(
             request.team,
-            columns=ExperimentSessionFilter.columns(request.team),
+            columns=ExperimentSessionFilter.columns(request.team, user=request.user),
             filter_class=ExperimentSessionFilter,
             table_url=table_url,
             table_container_id="sessions-table",

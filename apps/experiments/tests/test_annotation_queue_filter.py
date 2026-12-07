@@ -1,6 +1,7 @@
 """Tests for the Annotation Queue session filter, including the 'Not in any queue' option."""
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from django.http import QueryDict
@@ -111,9 +112,26 @@ def test_annotation_queue_filter_options_start_with_none_then_queues_by_name(que
 
 
 @pytest.mark.django_db()
-def test_annotation_queue_filter_is_offered(queued):
-    """The column list the picker renders includes the annotation queue filter."""
-    assert "annotation_queue" in ExperimentSessionFilter.columns(queued.team)
+@pytest.mark.parametrize(
+    ("can_view_queues", "expected"),
+    [pytest.param(True, True, id="can-view-queues"), pytest.param(False, False, id="cannot-view-queues")],
+)
+def test_annotation_queue_filter_is_offered_only_to_users_who_can_view_queues(queued, can_view_queues, expected):
+    """The column list the picker renders includes the filter only for users with the queue view permission."""
+    user = Mock(has_perm=Mock(return_value=can_view_queues))
+
+    columns = ExperimentSessionFilter.columns(queued.team, user=user)
+
+    assert ("annotation_queue" in columns) is expected
+    user.has_perm.assert_any_call("human_annotations.view_annotationqueue")
+
+
+@pytest.mark.django_db()
+def test_annotation_queue_filter_still_applies_for_users_who_cannot_view_queues(queued):
+    """Filtering is not limited by the permission, so a saved filter keeps working for every user."""
+    result = _filter_sessions(queued.team, "none", Operators.ANY_OF)
+
+    assert set(result.values_list("id", flat=True)) == {queued.in_none.id}
 
 
 @pytest.mark.django_db()

@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from typing import ClassVar
+from unittest.mock import Mock
 from urllib.parse import urlencode
 
 import pytest
@@ -44,7 +45,7 @@ def test_columns_handles_a_mix_of_overridden_and_default_prepare(team):
     """ExperimentSessionFilter.filters mixes filters that override prepare() (VersionsFilter,
     ChannelsFilter, ...) with ones that rely on the base no-op. columns() must not crash on
     either kind. See #4363."""
-    columns = ExperimentSessionFilter.columns(team)
+    columns = ExperimentSessionFilter.columns(team, user=Mock(has_perm=Mock(return_value=True)))
 
     assert set(columns) == {f.query_param for f in ExperimentSessionFilter.filters}
 
@@ -78,6 +79,7 @@ def test_filter_schema_offers_any_of_only_when_allowed(query_param, has_any_of):
 
 
 GATED_FLAG = "flag_test_gated_filter"
+GATED_PERMISSION = "experiments.view_experimentsession"
 
 
 class _FlagGatedFilter(MultiColumnFilter):
@@ -124,6 +126,52 @@ def test_filter_schema_for_a_team_leaves_out_flag_gated_filters_when_the_flag_is
         schema = get_filter_schema(_FlagGatedFilter, team=team)
 
     assert set(schema) == expected
+
+
+class _PermissionGatedFilter(MultiColumnFilter):
+    filters: ClassVar[Sequence[ColumnFilter]] = [
+        StringColumnFilter(query_param="open", label="Open", columns=["external_id"]),
+        StringColumnFilter(
+            query_param="gated", label="Gated", columns=["external_id"], required_permission=GATED_PERMISSION
+        ),
+    ]
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    ("user", "expected"),
+    [
+        pytest.param(Mock(has_perm=Mock(return_value=True)), {"open", "gated"}, id="with-permission"),
+        pytest.param(Mock(has_perm=Mock(return_value=False)), {"open"}, id="without-permission"),
+        pytest.param(None, {"open"}, id="no-user"),
+    ],
+)
+def test_columns_offer_a_permission_gated_filter_only_to_users_with_the_permission(team, user, expected):
+    columns = _PermissionGatedFilter.columns(team, user=user)
+
+    assert set(columns) == expected
+    assert all("required_permission" not in column for column in columns.values())
+
+
+@pytest.mark.django_db()
+def test_permission_gated_filter_checks_the_named_permission(team):
+    user = Mock(has_perm=Mock(return_value=True))
+
+    _PermissionGatedFilter.columns(team, user=user)
+
+    user.has_perm.assert_called_once_with(GATED_PERMISSION)
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    ("user", "expected"),
+    [
+        pytest.param(Mock(has_perm=Mock(return_value=True)), {"open", "gated"}, id="with-permission"),
+        pytest.param(None, {"open"}, id="no-user"),
+    ],
+)
+def test_filter_schema_for_a_team_leaves_out_filters_the_user_lacks_permission_for(team, user, expected):
+    assert set(get_filter_schema(_PermissionGatedFilter, team=team, user=user)) == expected
 
 
 def test_filter_schema_without_a_team_lists_every_filter():
