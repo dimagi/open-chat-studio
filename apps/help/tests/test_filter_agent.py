@@ -5,7 +5,8 @@ from pydantic import ValidationError
 
 import apps.experiments.filters  # noqa: F401 — ensure filter subclasses are registered
 from apps.help.agents.filter import FilterAgent, FilterInput, FilterOutput, make_get_options_tool
-from apps.utils.factories.team import TeamFactory
+from apps.teams.utils import current_team
+from apps.utils.factories.team import MembershipFactory, TeamFactory
 from apps.web.dynamic_filters.base import ChoiceColumnFilter, MultiColumnFilter
 from apps.web.dynamic_filters.column_filters import ParticipantFilter
 from apps.web.dynamic_filters.datastructures import ColumnFilterData
@@ -42,6 +43,29 @@ class TestFilterAgentPrompt:
         assert "versions" in prompt
         # Should NOT have session-only columns
         assert '"participant"' not in prompt
+
+    @pytest.mark.parametrize(
+        ("can_view_queues", "expected"),
+        [pytest.param(True, True, id="can-view-queues"), pytest.param(False, False, id="cannot-view-queues")],
+    )
+    def test_system_prompt_lists_the_annotation_queue_filter_only_for_users_who_can_view_queues(
+        self, team_with_users, can_view_queues, expected
+    ):
+        if can_view_queues:
+            user = team_with_users.members.first()
+        else:
+            user = MembershipFactory.create(team=team_with_users, groups=[]).user
+        input_data = FilterInput(query="test", filter_slug="session", team_id=team_with_users.id, user_id=user.id)
+
+        with current_team(team_with_users):
+            prompt = FilterAgent.get_system_prompt(input_data)
+
+        assert ('"annotation_queue"' in prompt) is expected
+
+    def test_system_prompt_leaves_out_the_annotation_queue_filter_without_a_user(self, team):
+        input_data = FilterInput(query="test", filter_slug="session", team_id=team.id)
+
+        assert '"annotation_queue"' not in FilterAgent.get_system_prompt(input_data)
 
     def test_unknown_team_raises(self):
         input_data = FilterInput(query="test", filter_slug="session", team_id=0)
