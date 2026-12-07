@@ -24,6 +24,7 @@ from django.http import (
     HttpResponseGone,
     HttpResponseRedirect,
     JsonResponse,
+    QueryDict,
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.response import TemplateResponse
@@ -61,6 +62,7 @@ from apps.experiments.decorators import (
 )
 from apps.experiments.email import send_chat_link_email
 from apps.experiments.export import export_column_keys_for_user, export_columns_for_user
+from apps.experiments.filters import ExperimentSessionFilter
 from apps.experiments.forms import (
     ConsentForm,
     TranslateMessagesForm,
@@ -94,6 +96,7 @@ from apps.teams.mixins import LoginAndTeamRequiredMixin
 from apps.trace.models import Trace
 from apps.utils.decorators import sunset
 from apps.utils.sunset import sunset_view
+from apps.web.dynamic_filters.datastructures import FilterParams
 from apps.web.waf import WafRule, waf_allow
 
 legacy_web_chat_sunset = sunset(LEGACY_WEB_CHAT.sunset_at, successor_url=LEGACY_WEB_CHAT.successor_url)
@@ -481,8 +484,11 @@ def generate_chat_export(request, team_slug: str, experiment_id: str):
     parsed_url = urlparse(request.htmx.current_url)
     # Empty only for a page loaded before column selection existed; the modal always sends required columns.
     columns = export_column_keys_for_user(request.user, request.POST.getlist("columns") or None)
+    filter_params = ExperimentSessionFilter.restrict_params(
+        FilterParams.from_query_params(QueryDict(parsed_url.query)), request.user
+    )
     task_id = async_export_chat.delay(
-        experiment_id=experiment_id, query_params=parsed_url.query, time_zone=timezone, columns=columns
+        experiment_id=experiment_id, query_params=filter_params.to_query(), time_zone=timezone, columns=columns
     )
     return TemplateResponse(
         request,

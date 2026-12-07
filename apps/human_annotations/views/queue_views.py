@@ -225,7 +225,7 @@ def _get_base_session_queryset(request, filter_params=None):
         filter_params = FilterParams.from_request(request)
     queryset = ExperimentSession.objects.filter(team=request.team).exclude(platform=ChannelPlatform.EVALUATIONS)
     session_filter = AnnotationSessionFilter()
-    return session_filter.apply(queryset, filter_params=filter_params, timezone=timezone)
+    return session_filter.apply(queryset, filter_params=filter_params, timezone=timezone, user=request.user)
 
 
 def _get_available_sessions_queryset(request, queue_pk, filter_params=None):

@@ -10,10 +10,12 @@ from pydantic import BaseModel, Field, computed_field
 
 from apps.teams.utils import flag_is_active_for_team
 
+from .datastructures import FilterParams
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .datastructures import ColumnFilterData, FilterParams
+    from .datastructures import ColumnFilterData
 
 logger = logging.getLogger("ocs.filters")
 
@@ -104,15 +106,26 @@ class MultiColumnFilter:
         instances = [f.prepare(team, **kwargs) for f in cls.available_filters(team, kwargs.get("user"))]
         return {filter_component.query_param: filter_component.model_dump() for filter_component in instances}
 
+    @classmethod
+    def restrict_params(cls, filter_params: FilterParams, user) -> FilterParams:
+        """Drop the filters in `filter_params` that use a filter `user` lacks the permission for."""
+        forbidden = {f.query_param for f in cls.filters if not f.is_permitted_for(user)}
+        if not forbidden:
+            return filter_params
+        return FilterParams(column_filters=[f for f in filter_params.filters if f.column not in forbidden])
+
     def prepare_queryset(self, queryset):
         """Hook for subclasses to modify the queryset before applying filters."""
         return queryset
 
-    def apply(self, queryset: QuerySet, filter_params: FilterParams, timezone=None) -> QuerySet:
+    def apply(self, queryset: QuerySet, filter_params: FilterParams, timezone=None, user=None) -> QuerySet:
         """Applies the filters to the given queryset based on the `self.filter_params`.
 
         Every filter is applied, including one whose `required_flag` is off, so saved filters
-        keep working after a flag is turned off.
+        keep working after a flag is turned off. When `user` is given, filters they lack the
+        `required_permission` for are ignored; see `restrict_params`. Callers handling a
+        request pass the user. Code that applies stored filters (background tasks) passes
+        none, so params must be restricted before they are stored or handed to a task.
 
         Contract: every `ColumnFilter` in `self.filters` must produce a queryset with at
         most one row per outer-model row. There is no trailing ``.distinct()`` to dedupe
@@ -124,6 +137,8 @@ class MultiColumnFilter:
         traversal, and ``ChatMessageTagsFilter`` for the chat-or-message tag check.
         """
         queryset = self.prepare_queryset(queryset)
+        if user is not None:
+            filter_params = self.restrict_params(filter_params, user)
 
         for filter_component in self.filters:
             queryset = filter_component.apply(queryset, filter_params, timezone)
@@ -167,9 +182,11 @@ class ColumnFilter(BaseModel):
         """
         if self.required_flag is not None and not flag_is_active_for_team(team, self.required_flag):
             return False
-        if self.required_permission is not None:
-            return user is not None and user.has_perm(self.required_permission)
-        return True
+        return self.is_permitted_for(user)
+
+    def is_permitted_for(self, user) -> bool:
+        """True when the filter needs no permission, or `user` has it."""
+        return self.required_permission is None or (user is not None and user.has_perm(self.required_permission))
 
     def prepare(self, team, **kwargs) -> ColumnFilter:
         """Return this filter, or a copy with options set -- `filters` lists on

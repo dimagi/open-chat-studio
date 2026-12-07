@@ -174,5 +174,40 @@ def test_filter_schema_for_a_team_leaves_out_filters_the_user_lacks_permission_f
     assert set(get_filter_schema(_PermissionGatedFilter, team=team, user=user)) == expected
 
 
+@pytest.mark.parametrize(
+    ("user", "expected_columns"),
+    [
+        pytest.param(Mock(has_perm=Mock(return_value=True)), ["open", "gated"], id="with-permission"),
+        pytest.param(Mock(has_perm=Mock(return_value=False)), ["open"], id="without-permission"),
+        pytest.param(None, ["open"], id="no-user"),
+    ],
+)
+def test_restrict_params_drops_filters_the_user_lacks_permission_for(user, expected_columns):
+    params = FilterParams(QueryDict("f_open=a&op_open=equals&f_gated=b&op_gated=equals"))
+
+    restricted = _PermissionGatedFilter.restrict_params(params, user)
+
+    assert [f.column for f in restricted.filters] == expected_columns
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    ("user", "expected"),
+    [
+        pytest.param(Mock(has_perm=Mock(return_value=True)), {"match"}, id="with-permission"),
+        pytest.param(Mock(has_perm=Mock(return_value=False)), {"match", "other"}, id="without-permission"),
+        pytest.param(None, {"match"}, id="no-user"),
+    ],
+)
+def test_apply_ignores_a_permission_gated_filter_for_a_user_without_the_permission(team, user, expected):
+    ExperimentSessionFactory.create(team=team, external_id="match")
+    ExperimentSessionFactory.create(team=team, external_id="other")
+    params = FilterParams(QueryDict(urlencode({"f_gated": "match", "op_gated": Operators.EQUALS})))
+
+    result = _PermissionGatedFilter().apply(ExperimentSession.objects.filter(team=team), params, user=user)
+
+    assert set(result.values_list("external_id", flat=True)) == expected
+
+
 def test_filter_schema_without_a_team_lists_every_filter():
     assert set(get_filter_schema(_FlagGatedFilter)) == {"open", "gated"}

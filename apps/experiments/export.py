@@ -52,10 +52,12 @@ def _format_annotation_queues(items: Iterable[AnnotationItem]) -> str:
     return ", ".join(f"{item.queue.name} ({item.get_status_display()})" for item in ordered)
 
 
-def get_filtered_sessions(experiment, query_params, timezone):
+def get_filtered_sessions(experiment, query_params, timezone, user=None):
     sessions_queryset = ExperimentSession.objects.filter(experiment=experiment).select_related("participant__user")
     session_filter = ExperimentSessionFilter()
-    return session_filter.apply(sessions_queryset, filter_params=FilterParams(query_params), timezone=timezone)
+    return session_filter.apply(
+        sessions_queryset, filter_params=FilterParams(query_params), timezone=timezone, user=user
+    )
 
 
 def _get_participant_data_for_message(message) -> dict:

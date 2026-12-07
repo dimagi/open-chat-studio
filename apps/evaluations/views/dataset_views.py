@@ -124,7 +124,9 @@ class EditDataset(LoginAndTeamRequiredMixin, PermissionRequiredMixin, UpdateView
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs["team"] = self.request.team
-        kwargs["filter_params"] = FilterParams.from_request(self.request)
+        kwargs["filter_params"] = ExperimentSessionFilter.restrict_params(
+            FilterParams.from_request(self.request), self.request.user
+        )
         kwargs["timezone"] = self.request.session.get("detected_tz", None)
         return kwargs
 
@@ -200,9 +202,10 @@ class CreateDataset(LoginAndTeamRequiredMixin, PermissionRequiredMixin, CreateVi
         # POST body keeps that resolution from silently widening to the whole team if the query
         # string is ever lost (the same bug the Add Sessions view was fixed for).
         if self.request.method == "POST" and any(key.startswith("f_") for key in self.request.POST):
-            kwargs["filter_params"] = FilterParams(self.request.POST)
+            filter_params = FilterParams(self.request.POST)
         else:
-            kwargs["filter_params"] = FilterParams.from_request(self.request)
+            filter_params = FilterParams.from_request(self.request)
+        kwargs["filter_params"] = ExperimentSessionFilter.restrict_params(filter_params, self.request.user)
         kwargs["timezone"] = self.request.session.get("detected_tz", None)
 
         return kwargs
@@ -294,7 +297,7 @@ def get_base_session_queryset(request):
 
     return resolve_dataset_available_sessions(
         request.team,
-        filter_params=FilterParams.from_request(request),
+        filter_params=ExperimentSessionFilter.restrict_params(FilterParams.from_request(request), request.user),
         dataset_id=dataset_id,
         timezone=request.session.get("detected_tz", None),
     )
@@ -818,7 +821,7 @@ def _get_dataset_available_sessions(request, dataset_pk, filter_params=None):
         filter_params = FilterParams.from_request(request)
     return resolve_dataset_available_sessions(
         request.team,
-        filter_params=filter_params,
+        filter_params=ExperimentSessionFilter.restrict_params(filter_params, request.user),
         dataset_id=dataset_pk,
         timezone=request.session.get("detected_tz", None),
     )
@@ -902,7 +905,7 @@ class EvalDatasetAddSessionsView(LoginAndTeamRequiredMixin, PermissionRequiredMi
         dataset = self._get_dataset(request, pk)
         # Filter params are submitted in the POST body (the form replicates them as
         # hidden inputs), not the query string, so build FilterParams from request.POST.
-        filter_params = FilterParams(request.POST)
+        filter_params = ExperimentSessionFilter.restrict_params(FilterParams(request.POST), request.user)
         filter_query = filter_params.to_query()
         base_qs = _get_dataset_available_sessions(request, pk, filter_params=filter_params)
         selection = resolve_sessions_to_clone(
