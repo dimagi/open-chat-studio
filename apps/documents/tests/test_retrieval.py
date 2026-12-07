@@ -6,13 +6,11 @@ import pytest
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.template.loader import render_to_string
-from waffle.testutils import override_flag
 
 from apps.documents.models import CollectionFile, FileStatus, SearchLanguage
 from apps.documents.rerankers import RerankedDocument
 from apps.documents.retrieval import _lexical_candidate_ids, _rank_by_score, _rrf_scores, search_collection
 from apps.documents.tests.retrieval_helpers import (
-    HYBRID_FLAG,
     StubReranker,
     add_chunk,
     make_indexed_collection,
@@ -110,19 +108,6 @@ class TestReciprocalRankFusion:
 
 @pytest.mark.django_db()
 class TestSearchCollection:
-    def test_flag_off_returns_dense_only_ordering(self):
-        """Regression guarantee: with the flag off, results match the dense-only query exactly."""
-        collection, file = make_indexed_collection()
-        near = add_chunk(collection, file, "totally unrelated prose", unit_vector(0))
-        far = add_chunk(collection, file, "quokka", unit_vector(1))
-
-        # Query vector aligns with `near`, and the lexical term only appears in `far`.
-        with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=False):
-                results = search_collection(collection, "quokka", top_k=2)
-
-        assert [chunk.id for chunk in results] == [near.id, far.id]
-
     def test_hybrid_surfaces_keyword_match_dense_search_misses(self):
         """The point of hybrid search: an exact keyword hit that the embedding does not rank."""
         collection, file = make_indexed_collection()
@@ -130,8 +115,7 @@ class TestSearchCollection:
         keyword_hit = add_chunk(collection, file, "the quokka is a small macropod", unit_vector(1))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "quokka", top_k=1)
+            results = search_collection(collection, "quokka", top_k=1)
 
         assert [chunk.id for chunk in results] == [keyword_hit.id]
         assert dense_hit.id not in {chunk.id for chunk in results}
@@ -147,8 +131,7 @@ class TestSearchCollection:
         answer = add_chunk(collection, file, "Paris is the capital of France.", unit_vector(1))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "what is the capital of France", top_k=1)
+            results = search_collection(collection, "what is the capital of France", top_k=1)
 
         assert [chunk.id for chunk in results] == [answer.id]
         assert dense_hit.id not in {chunk.id for chunk in results}
@@ -159,8 +142,7 @@ class TestSearchCollection:
         dense_hit = add_chunk(collection, file, "totally unrelated prose", unit_vector(0))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "nonexistentterm", top_k=5)
+            results = search_collection(collection, "nonexistentterm", top_k=5)
 
         assert [chunk.id for chunk in results] == [dense_hit.id]
 
@@ -181,8 +163,7 @@ class TestSearchCollection:
         chunk = add_chunk(collection, file, "some indexed prose", unit_vector(0))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, query, top_k=5)
+            results = search_collection(collection, query, top_k=5)
 
         assert [result.id for result in results] == [chunk.id]
 
@@ -198,8 +179,7 @@ class TestSearchCollection:
         )
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "quokka", top_k=5)
+            results = search_collection(collection, "quokka", top_k=5)
 
         assert [result.id for result in results] == [chunk.id]
 
@@ -213,8 +193,7 @@ class TestSearchCollection:
         failed_chunk = add_chunk(collection, failed_file, "quokka facts", unit_vector(0))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "quokka", top_k=5)
+            results = search_collection(collection, "quokka", top_k=5)
 
         result_ids = {result.id for result in results}
         assert good.id in result_ids
@@ -227,8 +206,7 @@ class TestSearchCollection:
         theirs = add_chunk(other_collection, other_file, "quokka facts", unit_vector(0))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "quokka", top_k=5)
+            results = search_collection(collection, "quokka", top_k=5)
 
         result_ids = {result.id for result in results}
         assert mine.id in result_ids
@@ -240,8 +218,7 @@ class TestSearchCollection:
             add_chunk(collection, file, f"quokka chunk {index}", unit_vector(index))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "quokka", top_k=2)
+            results = search_collection(collection, "quokka", top_k=2)
 
         assert len(results) == 2
 
@@ -256,25 +233,17 @@ class TestSearchCollection:
             add_chunk(collection, file, f"quokka chunk {index}", unit_vector(index))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "quokka", top_k=5)
+            results = search_collection(collection, "quokka", top_k=5)
 
         assert len(results) == 5
 
     def test_remote_index_never_uses_hybrid(self):
         """Remote index chunks live at the provider, so there is no local lexical index."""
         collection = CollectionFactory.create(is_index=True, is_remote_index=True)
-        with override_flag(HYBRID_FLAG, active=True):
-            assert collection.hybrid_search_enabled is False
+        assert collection.hybrid_search_enabled is False
 
-    def test_team_screen_enabled_flag_reaches_hybrid_search(self, team_flag):
-        """A flag row shaped the way the team settings screen writes it must enable hybrid search.
-
-        The screen creates the row with `everyone=None` and adds the team to the M2M (#4321);
-        only an explicit `True`/`False` is a global decision.
-        """
-        collection = CollectionFactory.create(is_index=True)
-        team_flag(HYBRID_FLAG, collection.team)
+    def test_local_index_uses_hybrid(self):
+        collection = CollectionFactory.create(is_index=True, is_remote_index=False)
         assert collection.hybrid_search_enabled is True
 
     def test_provided_query_vector_avoids_recomputing_the_embedding(self):
@@ -283,8 +252,7 @@ class TestSearchCollection:
         chunk = add_chunk(collection, file, "indexed prose", unit_vector(0))
 
         with mock.patch.object(type(collection), "get_query_vector") as get_query_vector:
-            with override_flag(HYBRID_FLAG, active=False):
-                results = search_collection(collection, "prose", top_k=1, query_vector=unit_vector(0))
+            results = search_collection(collection, "prose", top_k=1, query_vector=unit_vector(0))
 
         get_query_vector.assert_not_called()
         assert [result.id for result in results] == [chunk.id]
@@ -318,12 +286,11 @@ class TestSearchCollection:
         assert collection.search_fetch_k == 40
 
 
-def _filtered_search(collection, query, metadata_filters, *, top_k=5, hybrid=False):
+def _filtered_search(collection, query, metadata_filters, *, top_k=5):
     """Run a filtered search, failing if it embeds the query: filtered search is lexical only."""
     embed = mock.Mock(side_effect=AssertionError("a filtered search must not embed the query"))
     with mock.patch.object(type(collection), "get_query_vector", embed):
-        with override_flag(HYBRID_FLAG, active=hybrid):
-            return search_collection(collection, query, top_k=top_k, metadata_filters=metadata_filters)
+        return search_collection(collection, query, top_k=top_k, metadata_filters=metadata_filters)
 
 
 @pytest.mark.django_db()
@@ -334,15 +301,6 @@ class TestMetadataFilteredSearch:
         add_chunk(collection, file, "clinic hours", unit_vector(1), metadata={"district": "Mitchells Plain"})
 
         results = _filtered_search(collection, "clinic", {"district": "Khayelitsha"})
-
-        assert [chunk.id for chunk in results] == [match.id]
-
-    @pytest.mark.parametrize("hybrid", [pytest.param(False, id="flag-off"), pytest.param(True, id="flag-on")])
-    def test_runs_whether_or_not_hybrid_search_is_on(self, hybrid):
-        collection, file = make_indexed_collection()
-        match = add_chunk(collection, file, "clinic hours", unit_vector(0), metadata={"district": "Khayelitsha"})
-
-        results = _filtered_search(collection, "clinic", {"district": "Khayelitsha"}, hybrid=hybrid)
 
         assert [chunk.id for chunk in results] == [match.id]
 
@@ -470,14 +428,15 @@ class TestMetadataFilteredSearch:
 
     def test_no_filters_searches_as_before(self):
         collection, file = make_indexed_collection()
-        near = add_chunk(collection, file, "totally unrelated prose", unit_vector(0))
-        far = add_chunk(collection, file, "quokka", unit_vector(1))
+        add_chunk(collection, file, "totally unrelated prose", unit_vector(0))
+        add_chunk(collection, file, "quokka", unit_vector(1))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=False):
-                results = search_collection(collection, "quokka", top_k=2, metadata_filters={})
+            unfiltered = search_collection(collection, "quokka", top_k=2)
+            results = search_collection(collection, "quokka", top_k=2, metadata_filters={})
 
-        assert [chunk.id for chunk in results] == [near.id, far.id]
+        assert len(results) == 2
+        assert [chunk.id for chunk in results] == [chunk.id for chunk in unfiltered]
 
 
 @pytest.mark.django_db()
@@ -569,8 +528,7 @@ class TestLexicalSearchLanguage:
         assert _lexical_candidate_ids(collection, "what is the", 10) == []
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "what is the", top_k=5)
+            results = search_collection(collection, "what is the", top_k=5)
         assert [result.id for result in results] == [chunk.id]
 
 
@@ -585,8 +543,7 @@ class TestQueryPreviewScore:
         add_chunk(collection, file, "Paris is the capital of France.", unit_vector(0))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=True):
-                results = search_collection(collection, "capital of France", top_k=5)
+            results = search_collection(collection, "capital of France", top_k=5)
 
         # Assert the count first: `all()` over an empty list is True, so without this the test
         # would still pass if retrieval returned nothing at all.
@@ -594,12 +551,12 @@ class TestQueryPreviewScore:
         assert all(result.fused_score is not None and result.fused_score > 0 for result in results)
 
     def test_dense_only_results_keep_their_distance(self):
+        """A query with no lexical hits returns the dense ranking, which keeps its distance."""
         collection, file = make_indexed_collection(search_language=SearchLanguage.ENGLISH)
         add_chunk(collection, file, "Paris is the capital of France.", unit_vector(0))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=False):
-                results = search_collection(collection, "capital of France", top_k=5)
+            results = search_collection(collection, "nonexistentterm", top_k=5)
 
         assert len(results) == 1
         assert all(result.distance is not None for result in results)
