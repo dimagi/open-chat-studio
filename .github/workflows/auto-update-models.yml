@@ -215,8 +215,9 @@ jobs:
             from `DEFAULT_LLM_PROVIDER_MODELS`, add it to `DELETED_MODELS` with
             a third tuple element naming a replacement where one exists so
             references move rather than clear, and add
-            `RunDataMigration("remove_deprecated_models", command_options={"force": True})`
-            to your migration. That repoints or clears live references and
+            `DeferDataMigration("remove_deprecated_models", command_options={"force": True})`
+            to your migration, with a dependency on
+            `("data_migrations", "0002_deferreddatamigration")`. That repoints or clears live references and
             emails the affected teams, so anything doubtful goes under
             `## Needs follow-up` instead.
 
@@ -230,10 +231,9 @@ jobs:
             reach production.
 
             Read `docs/developer_guides/managing_models.md` and follow it. It is
-            the authority on what the migration contains and on stripping
-            `llm_model_migration()` from the earlier migrations that still call
-            it. One migration covers the run, whatever mix of registering,
-            deprecating and deleting it did.
+            the authority on what the migration contains. Leave earlier
+            migrations as they are. One migration covers the run, whatever mix
+            of registering, deprecating and deleting it did.
 
             ## 5. Check the script's work
 
@@ -282,7 +282,7 @@ jobs:
               text:
               ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
             - Check "The migrations are backwards compatible" only when the PR
-              registers models and changes rates, since `llm_model_migration()`
+              registers models and changes rates, since `sync_llm_models`
               just seeds rows and `load_ai_pricing` supersedes by time. A
               deletion leaves it unchecked: `remove_deprecated_models` drops the
               `LlmProviderModel` row while the previous release still serves it.
