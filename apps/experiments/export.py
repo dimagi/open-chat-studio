@@ -144,6 +144,11 @@ EXPORT_COLUMNS: list[ExportColumn] = [
         from_session=lambda s: s.participant.public_id,
     ),
     ExportColumn(
+        key="participant_remote_id",
+        label="Participant Remote ID",
+        from_session=lambda s: neutralize_csv_formula(s.participant.remote_id),
+    ),
+    ExportColumn(
         key="message_tags",
         label="Message Tags",
         from_message=lambda m, e, t: _format_tags(m.tags.all()),

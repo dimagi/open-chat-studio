@@ -542,6 +542,7 @@ FULL_EXPORT_HEADER = [
     "Participant Name",
     "Participant Identifier",
     "Participant Public ID",
+    "Participant Remote ID",
     "Message Tags",
     "Message Comments",
     "Trace ID",
@@ -570,12 +571,19 @@ def test_export_columns_registry_matches_full_header():
             id="registry_order_not_selection_order",
         ),
         pytest.param(
+            ["participant_remote_id"],
+            ["Message ID", "Message Type", "Participant Remote ID"],
+            id="participant_remote_id",
+        ),
+        pytest.param(
             ["bogus", "message_date"], ["Message ID", "Message Date", "Message Type"], id="unknown_keys_ignored"
         ),
     ],
 )
 def test_generate_export_rows_selected_columns(columns, expected_header):
-    session = ExperimentSessionFactory.create(participant__identifier="alice", state={"step": 1})
+    session = ExperimentSessionFactory.create(
+        participant__identifier="alice", participant__remote_id="remote-alice", state={"step": 1}
+    )
     message = ChatMessage.objects.create(chat=session.chat, content="hello", message_type=ChatMessageType.HUMAN)
 
     header, row = list(generate_export_rows(session.experiment, session.experiment.sessions.all(), columns=columns))
@@ -588,6 +596,7 @@ def test_generate_export_rows_selected_columns(columns, expected_header):
         "Message Type": ChatMessageType.HUMAN,
         "Session State": json.dumps({"step": 1}),
         "Participant Identifier": "alice",
+        "Participant Remote ID": "remote-alice",
     }
     for label, expected in expected_values.items():
         if label in values:
