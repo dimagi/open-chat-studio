@@ -716,3 +716,54 @@ def test_get_operations_inherits_path_level_parameters():
     ]
     put_params = operations["update_case"].path_parameters
     assert [(p.name, p.description) for p in put_params] == [("case_id", "Overridden")]
+
+
+def _nested_ref_spec():
+    return {
+        "openapi": "3.0.3",
+        "info": {"title": "TERA", "version": "1.0.0"},
+        "paths": {
+            "/api/ocs/translate/": {
+                "post": {
+                    "operationId": "translate",
+                    "requestBody": {
+                        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TranslateRequest"}}}
+                    },
+                }
+            }
+        },
+        "components": {
+            "schemas": {
+                "TranslateRequest": {
+                    "type": "object",
+                    "properties": {
+                        "to": {"type": "string"},
+                        "provider": {
+                            "allOf": [{"$ref": "#/components/schemas/ProviderEnum"}],
+                            "description": "Optional provider",
+                        },
+                    },
+                    "required": ["to"],
+                },
+                "ProviderEnum": {"type": "string", "enum": ["gemini", "anthropic", "deepl"]},
+            }
+        },
+    }
+
+
+def test_get_standalone_spec_resolves_nested_component_refs():
+    standalone = get_standalone_spec("https://example.com", _nested_ref_spec(), "/api/ocs/translate/", "post")
+    assert "ProviderEnum" in standalone["components"]["schemas"]
+    spec = OpenAPISpec.from_spec_dict(standalone)
+    function_def = openapi_spec_op_to_function_def(spec, "/api/ocs/translate/", "post")
+    schema_json = json.dumps(function_def.args_schema.model_json_schema())
+    assert "deepl" in schema_json
+
+
+def test_get_standalone_spec_with_self_referencing_schema():
+    spec_dict = _nested_ref_spec()
+    spec_dict["components"]["schemas"]["TranslateRequest"]["properties"]["child"] = {
+        "$ref": "#/components/schemas/TranslateRequest"
+    }
+    standalone = get_standalone_spec("https://example.com", spec_dict, "/api/ocs/translate/", "post")
+    assert "TranslateRequest" in standalone["components"]["schemas"]
