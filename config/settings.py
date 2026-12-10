@@ -991,7 +991,7 @@ TAGGIT_CASE_INSENSITIVE = True
 # Available in templates as `docs_links`. Also see `apps.generics.help` and `generics/help.html`
 DOCUMENTATION_LINKS = {
     # Try to make these keys grep-able so that usages are easy to find
-    "consent": "/concepts/consent/",
+    "consent": "/concepts/conversations/consent/",
     "chat_widget": "/chat_widget/",
     "experiment": "/concepts/experiment/",
     "pipelines": "/concepts/pipelines/",
@@ -1001,13 +1001,13 @@ DOCUMENTATION_LINKS = {
     "node_llm_router": "/concepts/pipelines/router_nodes/#llm-router-node",
     "node_static_router": "/concepts/pipelines/router_nodes/#static-router-node",
     "node_code": "/concepts/pipelines/nodes/#python-node",
-    "node_template": "/concepts/pipelines/nodes/#template",
-    "node_email": "/concepts/pipelines/nodes/#email-node",
+    "node_template": "/concepts/pipelines/nodes/#render-a-template-node",
+    "node_email": "/concepts/pipelines/nodes/#send-an-email-node",
     "node_extract_structured_data": "/concepts/pipelines/nodes/#extract-structured-data-node",
     "node_update_participant_data": "/concepts/pipelines/nodes/#update-participant-data-node",
     "chatbots": "/concepts/chatbots/",
     "collections": "/concepts/collections/",
-    "deploy_channels": "/how-to/deploy_to_different_channels/",
+    "deploy_channels": "/how-to/channels/deploy_to_different_channels/",
     "events": "/concepts/events/",
     "evals": "/concepts/evaluations/",
 }
