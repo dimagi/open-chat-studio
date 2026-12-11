@@ -17,8 +17,8 @@ from apps.utils.factories.events import (
     StaticTriggerFactory,
     TimeoutTriggerFactory,
 )
-from apps.utils.factories.experiment import ExperimentFactory
-from apps.utils.factories.pipelines import PipelineFactory
+from apps.utils.factories.experiment import ExperimentFactory, SourceMaterialFactory
+from apps.utils.factories.pipelines import NodeFactory, PipelineFactory
 from apps.utils.tests.versioning_helpers import assert_family, assert_snapshot
 
 SPECS = [StaticTriggerVersionSpec, TimeoutTriggerVersionSpec, ScheduledTriggerVersionSpec, EventActionVersionSpec]
@@ -90,6 +90,25 @@ class TestPublish:
         assert second.static_triggers.get().action.params["pipeline_id"] == pinned
         trigger.action.refresh_from_db()
         assert trigger.action.params["pipeline_id"] == pipeline.id
+
+    def test_a_pipeline_is_versioned_again_when_only_a_record_its_node_names_changed(self):
+        experiment = ExperimentFactory()
+        source_material = SourceMaterialFactory(team=experiment.team)
+        pipeline = PipelineFactory(team=experiment.team)
+        NodeFactory(
+            pipeline=pipeline, type="LLMResponseWithPrompt", params={"source_material_id": str(source_material.id)}
+        )
+        _pipeline_start_trigger(experiment, pipeline.id)
+
+        first = experiment.create_new_version()
+        source_material.material = "rewritten"
+        source_material.save()
+        second = experiment.create_new_version()
+
+        pinned = second.static_triggers.get().action.params["pipeline_id"]
+        assert pinned != first.static_triggers.get().action.params["pipeline_id"]
+        assert pinned == pipeline.latest_version.id
+        assert pipeline.versions.count() == 2
 
     def test_a_trigger_starting_the_chatbots_own_pipeline_pins_to_the_version_just_made(self):
         experiment = ExperimentFactory()

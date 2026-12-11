@@ -103,7 +103,9 @@ operations are generated from it. To version a model:
       was called with: the mixin's `create_new_version()` passes none, so a model that takes options
       keeps a wrapper that forwards them (`Experiment.create_new_version(version_description=...,
       make_default=..., name=...)`). A spec may also narrow `members_for(row)`, as `Node`'s does to
-      the params the row's type declares.
+      the params the row's type declares, and override `changed_since(working, latest)`, which
+      decides whether a `REUSE_UNCHANGED` reference to the record reuses its latest version: the
+      default compares the two rows, and `Pipeline`'s compares its nodes and the records they name.
 
 4. Run `manage.py check`. The `versioning.*` system checks (`apps/experiments/checks.py`) reject a
    member that names nothing on the model or implements no operation, a foreign key or one-to-one

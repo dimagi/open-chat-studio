@@ -372,9 +372,14 @@ class VersionSpecError(Exception):
 def reuse_or_version(target):
     """The target's latest version when nothing travelling changed since it, otherwise a new version of it."""
     latest = target.latest_version
-    if latest and not differs(target, latest, exclude_model_fields=latest.get_fields_to_exclude()):
-        return latest
-    return target.create_new_version()
+    if latest is None:
+        return target.create_new_version()
+    spec = VersionSpec.for_model(type(target))
+    if spec is not None:
+        changed = spec.changed_since(target, latest)
+    else:
+        changed = differs(target, latest, exclude_model_fields=latest.get_fields_to_exclude())
+    return target.create_new_version() if changed else latest
 
 
 def model_names(model) -> tuple[dict[str, Field], set[str]]:
@@ -898,6 +903,12 @@ class VersionSpec:
         """The members that travel for `row`: all of them, unless the spec narrows them per row (a node's
         params are only the ones its type declares)."""
         return self.members
+
+    def changed_since(self, working, latest) -> bool:
+        """Whether `working` holds content its latest version does not, which decides if a reference to it
+        reuses that version. The default compares the two rows; a spec whose content lies in rows the
+        record owns compares those too."""
+        return differs(working, latest, exclude_model_fields=latest.get_fields_to_exclude())
 
     def on_clone(self, working, clone, **options) -> None:
         """Model-specific work on the clone before its first save: a renamed key, a derived field."""

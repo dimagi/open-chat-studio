@@ -80,6 +80,12 @@ class PipelineVersionSpec(VersionSpec):
     data = FlowIds(provides="flow_ids")
     node_set = OwnedSet(via=carry_nodes, reads=("flow_ids",))
 
+    def changed_since(self, working, latest) -> bool:
+        """A pipeline's content is its nodes and the records they name, which its own row does not hold."""
+        details = working.version_details
+        details.compare(latest.version_details, early_abort=True)
+        return details.fields_changed
+
     def on_revert(self, working, version) -> None:
         working.clear_node_caches()
 
