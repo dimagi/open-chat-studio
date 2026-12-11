@@ -479,10 +479,10 @@ class OwnedSet(Member):
 class VersionSpec:
     """Declares how a `VersionsMixin` model travels between its working row and its versions.
 
-    `Meta.model` is an `"app_label.Model"` label, resolved lazily. `Meta.identity` names the fields
+    `Meta.model` is an `"app_label.Model"` label, resolved lazily. `Meta.identity_fields` names the fields
     that never travel: the row's own identity, the family columns and lifecycle state. Every other
     concrete field is a row field that travels by being cloned, unless a member declares it.
-    `Meta.regenerated` maps an identity field to a factory for the clone's fresh value, applied
+    `Meta.regenerated_fields` maps an identity field to a factory for the clone's fresh value, applied
     before its first save. Members run in class-body order; the hooks run after them."""
 
     registry: ClassVar[dict[str, type["VersionSpec"]]] = {}
@@ -490,8 +490,8 @@ class VersionSpec:
 
     class Meta:
         model: str
-        identity: frozenset[str] = frozenset()
-        regenerated: dict[str, Callable[[], Any]] = {}
+        identity_fields: frozenset[str] = frozenset()
+        regenerated_fields: dict[str, Callable[[], Any]] = {}
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -513,12 +513,12 @@ class VersionSpec:
         return apps.get_model(self.Meta.model)
 
     @property
-    def identity(self) -> frozenset[str]:
-        return frozenset(getattr(self.Meta, "identity", frozenset()))
+    def identity_fields(self) -> frozenset[str]:
+        return frozenset(getattr(self.Meta, "identity_fields", frozenset()))
 
     @property
-    def regenerated(self) -> dict[str, Callable[[], Any]]:
-        return dict(getattr(self.Meta, "regenerated", {}))
+    def regenerated_fields(self) -> dict[str, Callable[[], Any]]:
+        return dict(getattr(self.Meta, "regenerated_fields", {}))
 
     @property
     def row_fields(self) -> list[Field]:
@@ -527,7 +527,7 @@ class VersionSpec:
         return [
             field
             for field in self.model._meta.concrete_fields
-            if field.name not in self.identity and field.name not in declared
+            if field.name not in self.identity_fields and field.name not in declared
         ]
 
     @property
@@ -610,7 +610,7 @@ class VersionSpec:
         return clone
 
     def _regenerate(self, clone) -> None:
-        for field_name, make in self.regenerated.items():
+        for field_name, make in self.regenerated_fields.items():
             setattr(clone, field_name, make())
 
 

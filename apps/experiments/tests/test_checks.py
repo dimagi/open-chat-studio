@@ -8,12 +8,12 @@ from apps.experiments.models import ExperimentVersionSpec
 from apps.experiments.versioning import Member, OwnedSet, Reference, Strategy, VersionSpec
 
 EXPERIMENT = "experiments.Experiment"
-IDENTITY = ExperimentVersionSpec().identity
+IDENTITY = ExperimentVersionSpec().identity_fields
 
 
-def declare(*, model=EXPERIMENT, identity=IDENTITY, regenerated=None, **members):
-    meta = type("Meta", (), {"model": model, "identity": identity, "regenerated": regenerated or {}})
-    return type("ThrowawaySpec", (VersionSpec,), {"Meta": meta, **members})
+def declare(*, model=EXPERIMENT, identity_fields=IDENTITY, regenerated_fields=None, **members):
+    meta = {"model": model, "identity_fields": identity_fields, "regenerated_fields": regenerated_fields or {}}
+    return type("ThrowawaySpec", (VersionSpec,), {"Meta": type("Meta", (), meta), **members})
 
 
 def bridge(working, other, operation):
@@ -84,8 +84,8 @@ class TestSpecChecks:
     @pytest.mark.parametrize(
         "meta",
         [
-            pytest.param({"identity": IDENTITY | {"colour"}}, id="identity"),
-            pytest.param({"regenerated": {"colour": lambda: 1}}, id="regenerated"),
+            pytest.param({"identity_fields": IDENTITY | {"colour"}}, id="identity"),
+            pytest.param({"regenerated_fields": {"colour": lambda: 1}}, id="regenerated"),
         ],
     )
     def test_E004_identity_and_regenerated_name_real_fields(self, meta):

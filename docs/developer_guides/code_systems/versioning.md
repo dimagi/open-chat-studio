@@ -60,20 +60,20 @@ operations are generated from it. To version a model:
     class WidgetVersionSpec(VersionSpec):
         class Meta:
             model = "widgets.Widget"
-            identity = frozenset(
+            identity_fields = frozenset(
                 {"id", "team", "created_at", "updated_at", "working_version", "version_number", "is_archived", "public_id"}
             )
-            regenerated = {"public_id": uuid4}
+            regenerated_fields = {"public_id": uuid4}
 
         template = Reference(Strategy.NEW_VERSION, owned=True, provides="template")
         collection = Reference(Strategy.LIVE_REFERENCE)
     ```
 
-    - `Meta.identity` names the fields that never travel: the row's own identity, the family
+    - `Meta.identity_fields` names the fields that never travel: the row's own identity, the family
       columns and lifecycle state. Every other concrete field is a row field and travels by being
-      cloned, so a new field is versioned content unless you add it to `identity`.
-    - `Meta.regenerated` gives an identity field a fresh value on the clone before its first save,
-      which is how a `unique=True` column such as `public_id` survives cloning.
+      cloned, so a new field is versioned content unless you add it to `identity_fields`.
+    - `Meta.regenerated_fields` gives an identity field a fresh value on the clone before its first
+      save, which is how a `unique=True` column such as `public_id` survives cloning.
     - A `Reference` member declares how a foreign key to another versioned model travels on publish
       (its `Strategy`), whether the target is `owned` (so a copy copies it and a revert resets it in
       place), and what it `provides` to members declared after it. An `OwnedSet` member carries rows

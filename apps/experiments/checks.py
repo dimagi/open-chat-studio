@@ -31,9 +31,9 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
     accessors = {field.get_accessor_name() for field in fields if field.is_relation and field.auto_created} - {None}
     messages: list[checks.CheckMessage] = []
 
-    identity = frozenset(getattr(spec_cls.Meta, "identity", ()))
-    regenerated = dict(getattr(spec_cls.Meta, "regenerated", {}))
-    for attribute, names in (("identity", identity), ("regenerated", regenerated.keys())):
+    identity = frozenset(getattr(spec_cls.Meta, "identity_fields", ()))
+    regenerated = dict(getattr(spec_cls.Meta, "regenerated_fields", {}))
+    for attribute, names in (("identity_fields", identity), ("regenerated_fields", regenerated.keys())):
         messages.extend(
             _error(spec_cls, f"Meta.{attribute} names {name!r}, which is not a field of {label}", "E004")
             for name in sorted(names - forward.keys())

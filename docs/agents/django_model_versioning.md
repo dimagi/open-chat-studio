@@ -11,7 +11,7 @@ others keep their `create_new_version` overrides, and a field added to one of th
 handled in that override until the model is moved.
 
 When adding a field to a versioned model, decide whether it is versioned content (the default: it
-travels) or identity (add it to the spec's `Meta.identity`). When adding a foreign key to another
+travels) or identity (add it to the spec's `Meta.identity_fields`). When adding a foreign key to another
 versioned model, declare a `Reference` member for it; the `versioning.E002` check refuses an
 undeclared one.
 

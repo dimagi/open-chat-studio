@@ -517,7 +517,7 @@ class ExperimentVersionSpec(VersionSpec):
 
     class Meta:
         model = "experiments.Experiment"
-        identity = frozenset(
+        identity_fields = frozenset(
             {
                 "id",
                 "team",
@@ -533,7 +533,7 @@ class ExperimentVersionSpec(VersionSpec):
                 "create_version_task_id",
             }
         )
-        regenerated = {"public_id": uuid4, "create_version_task_id": str}
+        regenerated_fields = {"public_id": uuid4, "create_version_task_id": str}
 
     consent_form = Reference(Strategy.REUSE_UNCHANGED)
     pipeline = Reference(Strategy.NEW_VERSION, owned=True, provides="pipeline")
