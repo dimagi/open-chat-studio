@@ -1,10 +1,12 @@
 from unittest.mock import patch
 
 import pytest
+from field_audit import enable_audit
+from field_audit.models import AuditEvent
 
 from apps.cost_tracking.models import UsageRecord
 from apps.experiments.models import Participant
-from apps.participants.services import delete_participant
+from apps.participants.services import PARTICIPANT_AUDIT_CLASS_PATH, delete_participant
 from apps.trace.models import CustomActionRequest, Trace, TraceStatus
 from apps.utils.factories.cost_tracking import UsageRecordFactory
 from apps.utils.factories.experiment import ExperimentSessionFactory, ParticipantFactory
@@ -130,3 +132,25 @@ def test_does_not_clear_traces_when_the_delete_fails(session, participant):
     trace.refresh_from_db()
     assert trace.participant_data == PERSONAL_TRACE_FIELDS["participant_data"]
     assert CustomActionRequest.objects.get(trace=trace).request_body != ""
+
+
+@pytest.mark.django_db()
+def test_delete_is_audited_without_personal_data(participant):
+    participant_id = participant.id
+
+    with enable_audit():
+        delete_participant(participant)
+
+    event = AuditEvent.objects.get(object_class_path=PARTICIPANT_AUDIT_CLASS_PATH, object_pk=participant_id)
+    assert event.is_delete
+    assert event.delta == {
+        "public_id": {"old": str(participant.public_id)},
+        "platform": {"old": participant.platform},
+    }
+
+
+@pytest.mark.django_db()
+def test_delete_is_not_audited_when_auditing_is_off(participant):
+    delete_participant(participant)
+
+    assert not AuditEvent.objects.filter(object_class_path=PARTICIPANT_AUDIT_CLASS_PATH).exists()
