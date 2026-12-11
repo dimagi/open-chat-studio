@@ -3414,6 +3414,8 @@ components:
           maxLength: 255
         _operation_schema:
           title: ' operation schema'
+        is_archived:
+          type: boolean
         working_version:
           type: integer
           nullable: true

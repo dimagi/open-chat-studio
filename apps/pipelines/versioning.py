@@ -52,17 +52,9 @@ def carry_nodes(working, other, operation: Operation, context: dict[str, Any]) -
     spec = NodeVersionSpec()
     for node in working.node_set.all():
         if operation is Operation.PUBLISH:
-            spec.publish(node, pipeline=other)
+            spec.publish(node, attach={"pipeline": other})
         else:
-            spec.copy(node, pipeline=other, new_flow_id=context["flow_ids"].get(node.flow_id))
-
-
-def carry_custom_action_operations(working, other, operation: Operation, context: dict[str, Any]) -> None:
-    """Bridge for `Node.custom_action_operations` until `CustomActionOperation` has a spec: each row the
-    working node owns is cloned under the new node."""
-    if operation is Operation.REVERT or not working.node_type.declares("custom_actions"):
-        return
-    working._copy_custom_action_operations_to_new_version(new_node=other, is_copy=operation is Operation.COPY)
+            spec.copy(node, attach={"pipeline": other}, new_flow_id=context["flow_ids"].get(node.flow_id))
 
 
 class PipelineVersionSpec(VersionSpec):
@@ -124,17 +116,22 @@ class NodeVersionSpec(VersionSpec):
         display_name="Collection Indexes",
         many=True,
     )
-    custom_action_operations = OwnedSet(via=carry_custom_action_operations)
+    # The rows the working node holds that its action still allows; a version holds its rows as they are.
+    custom_action_operations = OwnedSet(children=lambda node, _accessor: node.get_custom_action_operations())
 
     def members_for(self, row) -> tuple[Member, ...]:
-        """A node's param references are only the ones its type declares: an id a removed or changed type
-        left in `params` travels verbatim, as it did before the spec."""
+        """A node's param references are only the ones its type declares (an id a removed or changed type left
+        in `params` travels verbatim), and only a type that declares custom actions reads the operation table."""
         declared = row.node_type.versioned_param_specs
-        return tuple(m for m in self.members if not isinstance(m, ParamReference) or m in declared)
+        operations = type(self).custom_action_operations
+        return tuple(
+            m
+            for m in self.members
+            if (not isinstance(m, ParamReference) or m in declared)
+            and (m is not operations or row.node_type.declares("custom_actions"))
+        )
 
-    def on_clone(self, working, clone, *, pipeline=None, new_flow_id: str | None = None, **options) -> None:
-        if pipeline is not None:
-            clone.pipeline = pipeline
+    def on_clone(self, working, clone, *, new_flow_id: str | None = None, **options) -> None:
         if new_flow_id:
             if not clone.node_type.is_server_managed and clone.name == clone.flow_id:
                 clone.params["name"] = new_flow_id

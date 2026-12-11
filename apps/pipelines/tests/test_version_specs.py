@@ -4,6 +4,7 @@ import pytest
 
 from apps.experiments.checks import check_spec
 from apps.experiments.versioning import ParamReference, Strategy, VersionsMixin
+from apps.pipelines.models import Node
 from apps.pipelines.node_type import node_types_declaring
 from apps.pipelines.versioning import NodeVersionSpec, PipelineVersionSpec
 from apps.utils.factories.documents import CollectionFactory
@@ -88,3 +89,11 @@ def test_a_param_a_node_type_does_not_declare_travels_verbatim():
     spec = NodeVersionSpec()
     assert [m.key for m in spec.members_for(node) if isinstance(m, ParamReference)] == []
     assert "source_material_id" in {m.key for m in spec.members_for(llm_node) if isinstance(m, ParamReference)}
+
+
+def test_only_a_type_that_declares_custom_actions_carries_the_operation_rows():
+    def member_names(node_type):
+        return [member.name for member in NodeVersionSpec().members_for(Node(type=node_type))]
+
+    assert "custom_action_operations" in member_names("LLMResponseWithPrompt")
+    assert "custom_action_operations" not in member_names("RenderTemplate")
