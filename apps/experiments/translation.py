@@ -5,7 +5,19 @@ from apps.service_providers.llm_service.default_models import get_model_paramete
 from apps.service_providers.llm_service.retry import with_llm_retry
 from apps.teams.utils import current_team
 
-from .const import LANGUAGE_CHOICES
+LANGUAGE_CHOICES = [
+    ("", "Original Language"),
+    ("ara", "Arabic"),
+    ("ben", "Bengali"),
+    ("eng", "English"),
+    ("fra", "French"),
+    ("hin", "Hindi"),
+    ("cmn", "Mandarin"),
+    ("por", "Portuguese"),
+    ("rus", "Russian"),
+    ("spa", "Spanish"),
+    ("urd", "Urdu"),
+]
 
 TRANSLATION_PROMPT_TEMPLATE = """### Instructions
 Translate chat messages to {target_lang_name}. Return a JSON array where each object has the following fields:

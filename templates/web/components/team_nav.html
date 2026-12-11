@@ -123,16 +123,6 @@
     </a>
   </li>
   {% endif %}
-  {% flag "flag_session-analysis" %}
-    {% if perms.teams.delete_team %}
-    <li>
-      <a href="{% url 'analysis:list' request.team.slug %}" {% if active_tab == 'analysis' %}class="menu-active"{% endif %}>
-        <i class="fa-solid fa-bar-chart"></i>
-        {% translate "Session Analysis" %}
-      </a>
-    </li>
-    {% endif %}
-  {% endflag %}
   {% if perms.evaluations.view_evaluationconfig %}
   <li>
     <a href="{% url 'evaluations:home' request.team.slug %}" {% if active_tab == 'evaluations' %}class="menu-active"{% endif %}>

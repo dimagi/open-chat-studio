@@ -36,7 +36,6 @@ from apps.teams.export.manifest import (
 from apps.teams.export.tests.sync_fakes import PAST, team_settings_row
 from apps.teams.models import Membership, Team
 from apps.users.models import CustomUser
-from apps.utils.factories.analysis import AnalysisQueryFactory, TranscriptAnalysisFactory
 from apps.utils.factories.annotations import CustomTaggedItemFactory, TagFactory, UserCommentFactory
 from apps.utils.factories.assessments import ScoreFactory
 from apps.utils.factories.channels import ExperimentChannelFactory
@@ -1203,8 +1202,6 @@ FACTORIES = {
     "human_annotations.annotationitem": AnnotationItemFactory,
     "human_annotations.annotation": AnnotationFactory,
     "human_annotations.annotationqueueaggregate": AnnotationQueueAggregateFactory,
-    "analysis.transcriptanalysis": TranscriptAnalysisFactory,
-    "analysis.analysisquery": AnalysisQueryFactory,
     "cost_tracking.pricingrule": PricingRuleFactory,
     "cost_tracking.usagerecord": UsageRecordFactory,
     "annotations.customtaggeditem": CustomTaggedItemFactory,

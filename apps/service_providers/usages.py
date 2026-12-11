@@ -126,8 +126,8 @@ def get_provider_usages(provider) -> ProviderUsages:
     related = get_related_objects(provider)
 
     # Per-category dicts dedupe rows that are reachable through more than one
-    # reverse relation (e.g. TranscriptAnalysis has both llm_provider and
-    # translation_llm_provider FKs to LlmProvider).
+    # reverse relation (e.g. Collection has both llm_provider and
+    # contextualizer_llm_provider FKs to LlmProvider).
     other_grouped: dict[str, dict[int, object]] = defaultdict(dict)
     pipelines: list = []
     channels: list = []
