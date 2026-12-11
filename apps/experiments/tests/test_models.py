@@ -901,6 +901,15 @@ class TestExperimentModel:
         assert (version.create_version_task_id, copy.create_version_task_id) == ("", "")
         assert Experiment.objects.get(id=experiment.id).create_version_task_id == "publish-in-flight"
 
+    def test_a_copy_of_the_default_version_is_an_undescribed_working_chatbot(self):
+        """`copy_chatbot` may be handed a published version; its copy carries neither the description nor the flag."""
+        experiment = self._setup_original_experiment()
+        version = experiment.create_new_version(version_description="first release", make_default=True)
+
+        copy = version.create_new_version(is_copy=True)
+
+        assert (copy.is_working_version, copy.is_default_version, copy.version_description) == (True, False, "")
+
     def test_create_new_version_persists_the_frozen_consent_form(self):
         experiment = self._setup_original_experiment()
 
