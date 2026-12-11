@@ -1,4 +1,5 @@
 import re
+from unittest.mock import patch
 
 import pytest
 from django.db import connection
@@ -10,6 +11,7 @@ from apps.events.models import EventActionType
 from apps.service_providers.models import LlmProviderTypes, MessagingProviderType, TraceProviderType, VoiceProviderType
 from apps.service_providers.usages import MAX_INLINE_VERSIONS, get_provider_usages, search_providers_by_api_key
 from apps.service_providers.utils import ServiceProvider
+from apps.utils.deletion import get_related_objects
 from apps.utils.factories.channels import ExperimentChannelFactory
 from apps.utils.factories.documents import CollectionFactory, DocumentSourceFactory
 from apps.utils.factories.evaluations import EvaluatorFactory
@@ -55,23 +57,20 @@ def _checked_tab(body: str) -> str:
 
 @pytest.mark.django_db()
 def test_other_categories_dedupe_and_sort(anthropic_provider):
-    # Collection has two FKs to LlmProvider (llm_provider +
-    # contextualizer_llm_provider). A row that sets both to the same provider
-    # would otherwise surface twice in the bucket.
+    # A row reachable through more than one reverse relation arrives once per relation.
     team = anthropic_provider.team
-    other_provider = LlmProviderFactory(team=team)
-    CollectionFactory(
-        team=team, name="zebra", llm_provider=anthropic_provider, contextualizer_llm_provider=anthropic_provider
-    )
-    CollectionFactory(team=team, name="apple", llm_provider=anthropic_provider)
-    CollectionFactory(
-        team=team, name="Mango", llm_provider=other_provider, contextualizer_llm_provider=anthropic_provider
-    )
+    for name in ["zebra", "apple", "Mango"]:
+        EvaluatorFactory(team=team, name=name, llm_provider=anthropic_provider)
 
-    usages = get_provider_usages(anthropic_provider)
-    collections = next(c for c in usages.categories if c.label == "Collections")
-    assert [c.name for c in collections.items] == ["apple", "Mango", "zebra"], (
-        "rows reachable via multiple FKs should appear once, sorted case-insensitively"
+    with patch(
+        "apps.service_providers.usages.get_related_objects",
+        side_effect=lambda provider: list(get_related_objects(provider)) * 2,
+    ):
+        usages = get_provider_usages(anthropic_provider)
+
+    evaluators = next(c for c in usages.categories if c.label == "Evaluators")
+    assert [e.name for e in evaluators.items] == ["apple", "Mango", "zebra"], (
+        "rows reachable via multiple relations should appear once, sorted case-insensitively"
     )
 
 
