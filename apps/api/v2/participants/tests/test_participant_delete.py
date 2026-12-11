@@ -1,10 +1,14 @@
 import pytest
 
 from apps.chat.models import Chat
+from apps.cost_tracking.models import UsageRecord
 from apps.experiments.models import ExperimentSession, Participant, ParticipantData
 from apps.teams.backends import CHAT_VIEWER_GROUP, CHATBOT_ADMIN_GROUP, add_user_to_team
+from apps.trace.models import Trace
+from apps.utils.factories.cost_tracking import UsageRecordFactory
 from apps.utils.factories.experiment import ExperimentSessionFactory, ParticipantFactory
 from apps.utils.factories.team import TeamWithUsersFactory
+from apps.utils.factories.traces import TraceFactory
 from apps.utils.factories.user import UserFactory
 from apps.utils.tests.clients import ApiTestClient
 
@@ -35,6 +39,32 @@ def test_delete_removes_participant_and_their_sessions(team, participant):
     assert not ExperimentSession.objects.filter(id=session.id).exists()
     assert not ParticipantData.objects.filter(participant_id=participant.id).exists()
     assert not Chat.objects.filter(id=session.chat_id).exists()
+
+
+@pytest.mark.django_db()
+def test_delete_keeps_traces_and_usage_records(team, participant):
+    session = ExperimentSessionFactory.create(team=team, participant=participant)
+    trace = TraceFactory.create(
+        team=team,
+        experiment=session.experiment,
+        session=session,
+        participant=participant,
+        participant_data={"name": "John"},
+    )
+    usage = UsageRecordFactory.create(
+        team=team, experiment=session.experiment, session=session, participant=participant, trace=trace
+    )
+
+    response = ApiTestClient(team.members.first(), team).delete(url(participant))
+
+    assert response.status_code == 204, response.content
+    trace = Trace.objects.get(id=trace.id)
+    assert (trace.participant_id, trace.session_id) == (None, None)
+    assert trace.experiment_id == session.experiment_id
+    assert trace.participant_data == {"name": "John"}
+    usage = UsageRecord.objects.get(id=usage.id)
+    assert (usage.participant_id, usage.session_id) == (None, None)
+    assert (usage.experiment_id, usage.trace_id) == (session.experiment_id, trace.id)
 
 
 @pytest.mark.django_db()
