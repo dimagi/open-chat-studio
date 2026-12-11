@@ -28,7 +28,12 @@ class ParticipantDetailView(GenericAPIView):
         summary="Delete Participant",
         description=(
             "Permanently delete a participant together with their sessions, messages, participant data and "
-            "scheduled messages on every chatbot. This cannot be undone."
+            "scheduled messages on every chatbot. This cannot be undone.\n\n"
+            "Traces and usage records are kept, with their link to the participant, session and messages "
+            "removed. A trace keeps its snapshot of the participant's data and session state, and the request "
+            "and response bodies of any custom actions it called. Cost and token totals are unchanged, but the "
+            "deleted participant's spend no longer appears under any participant. Message, session and "
+            "participant counts no longer include the deleted participant, for past periods too."
         ),
         tags=["Participants"],
         parameters=[
