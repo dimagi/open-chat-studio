@@ -1,119 +1,69 @@
-"""Synchronisation of event triggers between experiments in a version family.
+"""The version specs of the trigger models and of the event action a trigger owns.
 
-This module must not import ``apps.events.models`` at module level: it is imported
-by ``apps.experiments.models``, which ``apps.events.models`` itself imports.
+Imported from `EventsConfig.ready`. Must not import `apps.events.models` at module level: the models
+import the framework this builds on, and the specs name their models by label.
 """
 
-import copy
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from apps.experiments.versioning import Member, ParamReference, Reference, Strategy, VersionSpec
 
-from django.apps import apps
-from django.db import transaction
+# The params of each action type that name a database record, by `EventActionType` value.
+ACTION_PARAM_KEYS: dict[str, tuple[str, ...]] = {"pipeline_start": ("pipeline_id",)}
 
-from apps.experiments.versioning import Operation
-
-if TYPE_CHECKING:
-    from apps.events.models import EventAction
-    from apps.experiments.models import Experiment
-
-TRIGGER_ACCESSORS = ("static_triggers", "timeout_triggers", "scheduled_triggers")
+TRIGGER_IDENTITY = frozenset({"id", "created_at", "updated_at", "working_version", "is_archived", "experiment"})
 
 
-@dataclass(frozen=True)
-class EventActionParamSpec:
-    """Declares an ``EventAction.params`` entry that references a versioned record.
+class EventActionVersionSpec(VersionSpec):
+    """How an action travels: privately, under the trigger that owns it, with the records its params name
+    pinned to versions. `EventAction` has no family columns and no mirror column, so the id in `params`
+    is the only record of a reference, and which params carry one depends on the action's type."""
 
-    Mirrors the node spec's ``ParamReference`` members, but ``EventAction`` has no FK
-    mirror column, so the referenced id is read straight from ``params``. Publish pins
-    the working record to a version (creating one only when the record changed); revert
-    maps a versioned record back to its working id.
-    """
+    class Meta:
+        model = "events.EventAction"
+        identity = frozenset({"id", "created_at", "updated_at"})
 
-    param_name: str
-    model_label: str  # "app_label.ModelName"; resolved lazily to avoid circular imports
+    pipeline = ParamReference(
+        "pipeline_id", "pipelines.Pipeline", Strategy.REUSE_UNCHANGED, mirrored=False, id_type=int
+    )
 
-    @property
-    def model_cls(self):
-        return apps.get_model(self.model_label)
-
-    def pin_to_version(self, params: dict) -> None:
-        """Rewrite ``params[param_name]`` from a working record to a version of it."""
-        instance = self._get_instance(params)
-        if instance is None or instance.is_a_version:
-            return
-        if not instance.has_versions or instance.compare_with_latest():
-            params[self.param_name] = instance.create_new_version().id
-        else:
-            params[self.param_name] = instance.latest_version.id
-
-    def revert_to_working(self, params: dict) -> None:
-        """Rewrite ``params[param_name]`` from a versioned record back to its working id.
-
-        Records already pointing at a working version (legacy unpinned data) resolve to
-        themselves. A dangling reference (record deleted) is cleared to ``None``.
-        """
-        if not params.get(self.param_name):
-            return
-        instance = self._get_instance(params)
-        params[self.param_name] = instance.get_working_version_id() if instance else None
-
-    def _get_instance(self, params: dict):
-        instance_id = params.get(self.param_name)
-        if not instance_id:
-            return None
-        return self.model_cls.objects.filter(id=instance_id).first()
+    def members_for(self, row) -> tuple[Member, ...]:
+        declared = action_param_references(row.action_type)
+        return tuple(m for m in self.members if not isinstance(m, ParamReference) or m in declared)
 
 
-# Keyed by ``EventActionType`` value (string literal to avoid importing events.models here).
-_EVENT_ACTION_PARAM_SPECS: dict[str, tuple[EventActionParamSpec, ...]] = {
-    "pipeline_start": (EventActionParamSpec(param_name="pipeline_id", model_label="pipelines.Pipeline"),),
-}
+def action_param_references(action_type: str) -> tuple[ParamReference, ...]:
+    """The params of an action of `action_type` that name database records; the export sync translates
+    the same params."""
+    keys = ACTION_PARAM_KEYS.get(action_type, ())
+    return tuple(member for member in EventActionVersionSpec.param_references() if member.key in keys)
 
 
-def get_event_action_param_specs(action_type: str) -> tuple[EventActionParamSpec, ...]:
-    return _EVENT_ACTION_PARAM_SPECS.get(action_type, ())
+class StaticTriggerVersionSpec(VersionSpec):
+    """A static trigger travels whole under the chatbot being made, with its own copy of its action."""
+
+    class Meta:
+        model = "events.StaticTrigger"
+        identity = TRIGGER_IDENTITY
+
+    action = Reference(Strategy.PRIVATE_CLONE)
 
 
-@transaction.atomic()
-def sync_triggers(source: "Experiment", target: "Experiment", mode: Operation = Operation.PUBLISH) -> None:
-    """Make ``target``'s static and timeout triggers mirror ``source``'s.
+class TimeoutTriggerVersionSpec(VersionSpec):
+    """A timeout trigger travels whole, `config_changed_at` included: the version records when the config
+    it carries last changed."""
 
-    Every trigger on ``source`` is copied onto ``target`` together with its
-    ``EventAction``; triggers already on ``target`` with no counterpart on ``source``
-    are archived. ``mode`` is the operation: publish (working -> version) pins versioned
-    references, revert (version -> working) maps them back, and copy keeps them verbatim.
-    """
-    # Publish records the new version's link back to the working trigger; revert and copy
-    # produce standalone working triggers (no ``working_version`` link).
-    is_copy = mode is not Operation.PUBLISH
-    for accessor in TRIGGER_ACCESSORS:
-        stale_triggers = list(getattr(target, accessor).all())
-        for trigger in getattr(source, accessor).all():
-            new_trigger = trigger.create_new_version(new_experiment=target, is_copy=is_copy)
-            if is_copy and new_trigger.working_version_id is not None:
-                # Reverting clones from a version row, which carries a ``working_version`` link;
-                # clear it so the restored trigger is a working trigger in its own right.
-                new_trigger.working_version_id = None
-                new_trigger.save(update_fields=["working_version"])
-            _remap_action_params(new_trigger.action, mode)
-        for trigger in stale_triggers:
-            trigger.archive()
+    class Meta:
+        model = "events.TimeoutTrigger"
+        identity = TRIGGER_IDENTITY
+
+    action = Reference(Strategy.PRIVATE_CLONE)
 
 
-def _remap_action_params(action: "EventAction", mode: Operation) -> None:
-    if mode is Operation.COPY:
-        return  # copies keep params verbatim; nothing to rewrite or persist
-    specs = get_event_action_param_specs(action.action_type)
-    if not specs:
-        return
-    original = copy.deepcopy(action.params)
-    for spec in specs:
-        if mode is Operation.PUBLISH:
-            spec.pin_to_version(action.params)
-        elif mode is Operation.REVERT:
-            spec.revert_to_working(action.params)
-    # Only persist when a reference actually moved, so an unchanged param never triggers an
-    # EventAction.save side effect (e.g. schedule recalculation).
-    if action.params != original:
-        action.save(update_fields=["params"])
+class ScheduledTriggerVersionSpec(VersionSpec):
+    """A scheduled trigger travels whole but for `fired_at`, lifecycle state: a version or a copy starts unfired."""
+
+    class Meta:
+        model = "events.ScheduledTrigger"
+        identity = TRIGGER_IDENTITY | {"fired_at"}
+        regenerated = {"fired_at": lambda: None}
+
+    action = Reference(Strategy.PRIVATE_CLONE)

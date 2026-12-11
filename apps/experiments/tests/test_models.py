@@ -977,9 +977,7 @@ class TestExperimentModel:
             working_trigger = copied_trigger.working_version
             assert working_trigger is not None
             assert working_trigger in original_triggers
-            # Timeout triggers leave the two out of version comparison; static triggers do not.
-            rewired = {"action", "experiment"} - set(working_trigger.get_fields_to_exclude())
-            assert_snapshot(working_trigger, copied_trigger, changed=rewired)
+            assert_snapshot(working_trigger, copied_trigger, changed={"action"})
             assert copied_trigger.experiment_id == new_version.id
             assert copied_trigger.action_id != working_trigger.action_id
 

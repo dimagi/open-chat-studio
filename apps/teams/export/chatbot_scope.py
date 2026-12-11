@@ -24,7 +24,7 @@ from functools import cached_property
 from django.apps import apps
 from django.db.models import Model, Q, QuerySet
 
-from apps.events.versioning import get_event_action_param_specs
+from apps.events.versioning import action_param_references
 from apps.teams.export.selection import expand_to_family, selected_chatbots
 from apps.teams.export.translation import selection_key
 from apps.utils.fields import as_int
@@ -143,10 +143,10 @@ class ChatbotScope:
         actions = _model("events.eventaction")._base_manager.filter(self.event_actions_q)
         ids = []
         for action_type, params in actions.values_list("action_type", "params"):
-            for spec in get_event_action_param_specs(action_type):
-                if spec.model_label.lower() != "pipelines.pipeline":
+            for member in action_param_references(action_type):
+                if member.model_label.lower() != "pipelines.pipeline":
                     continue
-                pipeline_id = as_int((params or {}).get(spec.param_name))
+                pipeline_id = as_int((params or {}).get(member.key))
                 if pipeline_id:
                     ids.append(pipeline_id)
         return ids

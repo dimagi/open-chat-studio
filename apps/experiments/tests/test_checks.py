@@ -5,8 +5,7 @@ from django.apps import apps
 from django.core.checks import Tags, run_checks
 
 from apps.experiments.checks import check_spec, check_version_specs
-from apps.experiments.models import ExperimentVersionSpec
-from apps.experiments.versioning import Member, OwnedSet, Reference, Strategy, VersionSpec
+from apps.experiments.versioning import ExperimentVersionSpec, Member, OwnedSet, Reference, Strategy, VersionSpec
 
 EXPERIMENT = "experiments.Experiment"
 IDENTITY = ExperimentVersionSpec().identity

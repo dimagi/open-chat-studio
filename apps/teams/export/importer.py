@@ -17,7 +17,7 @@ from django.utils.dateparse import parse_datetime
 from field_audit.models import AuditAction, AuditingQuerySet
 
 from apps.chat.models import ChatMessageMetadataKeys
-from apps.events.versioning import get_event_action_param_specs
+from apps.events.versioning import action_param_references
 from apps.teams.models import Flag, Membership, Team
 from apps.teams.utils import set_current_team
 from apps.users.models import CustomUser
@@ -137,11 +137,11 @@ def remap_event_action_params(params: dict, action_type: str, store: FKTranslati
     declared in ``apps.events.versioning``; references the sync doesn't copy have no translation and
     are left as-is, matching ``remap_node_params``."""
     result = dict(params)
-    for spec in get_event_action_param_specs(action_type):
-        value = result.get(spec.param_name)
+    for member in action_param_references(action_type):
+        value = result.get(member.key)
         if value in (None, "", 0):
             continue
-        result[spec.param_name] = store.get_target(spec.model_label.lower(), as_int(value)) or value
+        result[member.key] = store.get_target(member.model_label.lower(), as_int(value)) or value
     return result
 
 

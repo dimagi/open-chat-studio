@@ -149,15 +149,6 @@ class StaticTrigger(BaseModel, VersionsMixin):
         self.action.delete(*args, **kwargs)
         return result
 
-    @transaction.atomic()
-    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[invalid-method-override]
-        """Create a duplicate and assign the `new_experiment` to it. Also duplicate all EventActions"""
-        new_instance = super().create_new_version(save=False, is_copy=is_copy)
-        new_instance.experiment = new_experiment
-        new_instance.action = new_instance.action.create_new_version(is_copy=is_copy)
-        new_instance.save()
-        return new_instance
-
     def _get_version_details(self):
         action_param_versions = []
         static_trigger_type = StaticTriggerType(self.type).label.lower()
@@ -222,21 +213,6 @@ class TimeoutTrigger(BaseModel, VersionsMixin):
                 if changed:
                     self.config_changed_at = timezone.now()
         super().save(*args, **kwargs)
-
-    @transaction.atomic()
-    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[invalid-method-override]
-        """Create a duplicate and assign the `new_experiment` to it. Also duplicate all EventActions"""
-        config_changed_at = self.config_changed_at
-        new_instance = super().create_new_version(save=False, is_copy=is_copy)
-        new_instance.experiment = new_experiment
-        new_instance.action = new_instance.action.create_new_version(is_copy=is_copy)
-        new_instance.save()
-        # Preserve the original config_changed_at after save (auto_now_add only applies on insert
-        # but we need to ensure the working version's timestamp is carried over)
-        if config_changed_at != new_instance.config_changed_at:
-            TimeoutTrigger.objects.filter(pk=new_instance.pk).update(config_changed_at=config_changed_at)
-            new_instance.config_changed_at = config_changed_at
-        return new_instance
 
     @property
     def trigger_type(self):

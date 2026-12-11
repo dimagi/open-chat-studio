@@ -7,6 +7,7 @@ from enum import StrEnum
 from functools import cached_property
 from itertools import chain
 from typing import Any, ClassVar, Self
+from uuid import uuid4
 
 from django.apps import apps
 from django.core.exceptions import FieldDoesNotExist
@@ -19,6 +20,7 @@ from django.db.models import (
     QuerySet,
     When,
 )
+from field_audit.models import AuditAction
 
 from apps.utils.models import VersioningMixin
 
@@ -1167,3 +1169,47 @@ class VersionsObjectManagerMixin:
         if hasattr(self.model, "version_number"):
             queryset = queryset.order_by("-version_number")
         return queryset
+
+
+class ExperimentVersionSpec(VersionSpec):
+    """How a chatbot travels between its working row and its versions."""
+
+    class Meta:
+        model = "experiments.Experiment"
+        identity = frozenset(
+            {
+                "id",
+                "team",
+                "owner",
+                "public_id",
+                "created_at",
+                "updated_at",
+                "working_version",
+                "version_number",
+                "is_default_version",
+                "is_archived",
+                "version_description",
+                "create_version_task_id",
+            }
+        )
+        regenerated = {"public_id": uuid4, "create_version_task_id": str}
+
+    consent_form = Reference(Strategy.REUSE_UNCHANGED)
+    pipeline = Reference(Strategy.NEW_VERSION, owned=True, provides="pipeline")
+    # After the pipeline: a trigger that starts this chatbot's own pipeline pins to the version made just above.
+    triggers = OwnedSet(accessors=("static_triggers", "timeout_triggers", "scheduled_triggers"), reads=("pipeline",))
+
+    def on_publish(self, working, version, *, version_description: str = "", make_default: bool = False, **options):
+        version.version_description = version_description
+        version.is_default_version = make_default or version.version_number == 1
+        if make_default:
+            working.versions.filter(is_default_version=True).update(
+                is_default_version=False, audit_action=AuditAction.AUDIT
+            )
+
+    def on_copy(self, working, copy, *, name: str | None = None, version_description: str = "", **options):
+        copy.name = name if name is not None else f"{copy.name}_copy"
+        copy.version_description = version_description
+        if copy.pipeline:
+            copy.pipeline.name = copy.name
+            copy.pipeline.save(update_fields=["name"])

@@ -164,15 +164,6 @@ class ScheduledTrigger(BaseModel, VersionsMixin):
 
         return qs.order_by("-created_at")
 
-    @transaction.atomic()
-    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[invalid-method-override]
-        new_instance = super().create_new_version(save=False, is_copy=is_copy)
-        new_instance.experiment = new_experiment
-        new_instance.action = new_instance.action.create_new_version(is_copy=is_copy)
-        new_instance.fired_at = None
-        new_instance.save()
-        return new_instance
-
     def get_fields_to_exclude(self):
         return [*super().get_fields_to_exclude(), "action", "experiment", "event_logs", "fired_at"]
 
