@@ -36,6 +36,16 @@ def test_only_a_pipeline_start_action_names_a_record():
     assert action_param_references("log") == ()
 
 
+@pytest.mark.django_db()
+def test_an_unmirrored_reference_is_displayed_by_the_id_in_params():
+    pipeline = PipelineFactory()
+    action = EventActionFactory(action_type=EventActionType.PIPELINE_START, params={"pipeline_id": pipeline.id})
+    member = EventActionVersionSpec.pipeline
+
+    assert member.resolve_for_display(action, pipeline.id) == pipeline
+    assert member.related_names_to_prefetch() == ([], [])
+
+
 def _pipeline_start_trigger(experiment, pipeline_id):
     return StaticTriggerFactory(
         experiment=experiment,

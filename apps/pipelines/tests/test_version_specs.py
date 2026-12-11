@@ -76,6 +76,25 @@ def test_in_use_guard_param_key_matches_the_spec(member):
 
 
 @pytest.mark.django_db()
+def test_display_looks_up_an_id_the_nodes_column_does_not_hold():
+    held, other = SourceMaterialFactory.create(), SourceMaterialFactory.create()
+    node = NodeFactory.create(type="LLMResponseWithPrompt", params={"source_material_id": str(held.id)})
+    member = BY_KEY["source_material_id"]
+
+    assert member.resolve_for_display(node, str(held.id)) == held
+    assert member.resolve_for_display(node, str(other.id)) == other
+    assert member.resolve_for_display(node, None) is None
+
+
+@pytest.mark.django_db()
+def test_display_looks_up_ids_the_nodes_index_relation_does_not_hold():
+    collection = CollectionFactory.create()
+    node = NodeFactory.create(type="LLMResponseWithPrompt")
+
+    assert BY_KEY["collection_index_ids"].resolve_for_display(node, [str(collection.id)]) == [collection]
+
+
+@pytest.mark.django_db()
 def test_a_param_a_node_type_does_not_declare_travels_verbatim():
     """A removed or changed type can leave a versioned record on a node; it is neither pinned nor archived."""
     source_material = SourceMaterialFactory.create()

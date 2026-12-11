@@ -5,6 +5,7 @@ import uuid
 
 import pytest
 from django.apps import apps
+from django.core.exceptions import FieldDoesNotExist
 from django.db import connection
 from django.db.models.signals import post_save
 from django.test.utils import CaptureQueriesContext
@@ -494,6 +495,15 @@ class TestRevert:
 
 class TestOwnedSet:
     """A widget's parts: the rows `VersionedPart.owner` reaches, each travelling by the part spec."""
+
+    def test_a_generic_set_over_a_name_that_is_no_accessor_fails_the_traversal(self, models):
+        bind_widget(**declared_references(), parts=OwnedSet(accessors=("nope",)))
+        working = make_widget(models)
+
+        with pytest.raises(FieldDoesNotExist, match="no related accessor 'nope'"):
+            working.create_new_version()
+
+        assert not working.versions.exists()
 
     def test_children_travel_under_the_new_row(self, models):
         _widget_model, part_model = models
