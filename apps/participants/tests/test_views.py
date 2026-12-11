@@ -18,6 +18,7 @@ from apps.utils.factories.channels import ExperimentChannelFactory
 from apps.utils.factories.cost_tracking import UsageRecordFactory
 from apps.utils.factories.events import ScheduledMessageFactory
 from apps.utils.factories.experiment import ExperimentFactory, ExperimentSessionFactory, ParticipantFactory
+from apps.utils.factories.traces import TraceFactory
 
 
 @pytest.mark.django_db()
@@ -643,3 +644,29 @@ class TestParticipantPageQueryCount:
 
         sql = str(participant.get_experiments_queryset().query).lower()
         assert "experiments_experimentsession" not in sql
+
+
+@pytest.mark.django_db()
+def test_delete_participant_clears_personal_data_on_their_traces(client, team_with_users):
+    participant = ParticipantFactory.create(team=team_with_users)
+    session = ExperimentSessionFactory.create(
+        participant=participant, team=team_with_users, experiment__team=team_with_users
+    )
+    trace = TraceFactory.create(
+        team=team_with_users,
+        session=session,
+        participant=participant,
+        participant_data={"name": "Ana"},
+        session_state={"answer": "1 Main St"},
+    )
+    user = team_with_users.members.first()
+    client.login(username=user.username, password="password")
+
+    url = reverse("participants:participant_delete", args=[team_with_users.slug, participant.id])
+    response = client.delete(url)
+
+    assert response.status_code == 200
+    assert not Participant.objects.filter(id=participant.id).exists()
+    trace.refresh_from_db()
+    assert trace.participant_data == {}
+    assert trace.session_state == {}

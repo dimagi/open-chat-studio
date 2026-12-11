@@ -3,8 +3,10 @@ import pytest
 from apps.chat.models import Chat
 from apps.experiments.models import ExperimentSession, Participant, ParticipantData
 from apps.teams.backends import CHAT_VIEWER_GROUP, CHATBOT_ADMIN_GROUP, add_user_to_team
+from apps.trace.models import CustomActionRequest
 from apps.utils.factories.experiment import ExperimentSessionFactory, ParticipantFactory
 from apps.utils.factories.team import TeamWithUsersFactory
+from apps.utils.factories.traces import CustomActionRequestFactory, TraceFactory
 from apps.utils.factories.user import UserFactory
 from apps.utils.tests.clients import ApiTestClient
 
@@ -35,6 +37,30 @@ def test_delete_removes_participant_and_their_sessions(team, participant):
     assert not ExperimentSession.objects.filter(id=session.id).exists()
     assert not ParticipantData.objects.filter(participant_id=participant.id).exists()
     assert not Chat.objects.filter(id=session.chat_id).exists()
+
+
+@pytest.mark.django_db()
+def test_delete_clears_personal_data_on_their_traces(team, participant):
+    session = ExperimentSessionFactory.create(team=team, participant=participant)
+    trace = TraceFactory.create(
+        team=team,
+        session=session,
+        participant=participant,
+        participant_data={"name": "Ana"},
+        participant_data_diff=[["change", "name", ["A", "Ana"]]],
+        session_state={"answer": "1 Main St"},
+    )
+    CustomActionRequestFactory.create(trace=trace, request_body='{"name": "Ana"}', response_body='{"ok": true}')
+
+    response = ApiTestClient(team.members.first(), team).delete(url(participant))
+
+    assert response.status_code == 204, response.content
+    trace.refresh_from_db()
+    assert trace.participant_data == {}
+    assert trace.participant_data_diff == []
+    assert trace.session_state == {}
+    request = CustomActionRequest.objects.get(trace=trace)
+    assert (request.request_body, request.response_body) == ("", "")
 
 
 @pytest.mark.django_db()
