@@ -445,8 +445,6 @@ CHATBOT_SCOPE_REGISTRY: dict[str, ScopeRule] = {
     "human_annotations.annotationitem": _excluded(),
     "human_annotations.annotation": _excluded(),
     "human_annotations.annotationqueueaggregate": _excluded(),
-    "analysis.transcriptanalysis": _excluded(),
-    "analysis.analysisquery": _excluded(),
 }
 
 

@@ -10,7 +10,6 @@ from apps.teams.export import manifest
 # full-team sync that the sort is free. Reviewed when a model moves between scope classes.
 UNINDEXED_UPDATED_AT_MODELS = frozenset(
     {
-        "analysis.transcriptanalysis",
         "evaluations.datasetautopopulationrule",
         "evaluations.evaluationconfig",
         "evaluations.evaluationdataset",

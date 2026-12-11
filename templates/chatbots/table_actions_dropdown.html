@@ -1,4 +1,3 @@
-{% load waffle_tags %}
   <div class="dropdown dropdown-end" x-data="filterComponent">
     <button type="button" class="btn btn-square btn-sm btn-ghost" aria-label="More actions">
       <i class="fa-solid fa-ellipsis-vertical"></i>
@@ -13,13 +12,6 @@
           </a>
         </li>
       {% endif %}
-      {% flag "flag_session-analysis" %}
-        <li>
-          <a href="{% url 'analysis:create' team.slug experiment.id %}">
-              <i class="fa-solid fa-table-list"></i> Analyze Transcripts
-          </a>
-        </li>
-      {% endflag "flag_session-analysis" %}
     </ul>
   </div>
 
