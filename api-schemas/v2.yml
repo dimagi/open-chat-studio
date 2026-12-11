@@ -1625,6 +1625,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Me'
           description: ''
+  /api/v2/participants/{id}/:
+    delete:
+      operationId: participant_delete
+      description: |-
+        Permanently delete a participant together with their sessions, messages, participant data and scheduled messages on every chatbot. This cannot be undone.
+
+        Traces and usage records are kept, with their link to the participant, session and messages removed. A trace keeps its snapshot of the participant's data and session state, and the request and response bodies of any custom actions it called. Cost and token totals are unchanged, but the deleted participant's spend no longer appears under any participant. Message, session and participant counts no longer include the deleted participant, for past periods too.
+      summary: Delete Participant
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: The participant's public id.
+        required: true
+      tags:
+      - Participants
+      security:
+      - OAuth2:
+        - participants:write
+      - apiKeyAuth: []
+      - tokenAuth: []
+      responses:
+        '204':
+          description: The participant was deleted.
+        '403':
+          description: The caller may not delete participants.
+        '404':
+          description: No such participant in this team.
   /api/v2/pipeline/nodes/:
     get:
       operationId: pipeline_node_list
@@ -5728,6 +5758,8 @@ tags:
 - name: Me
   description: Information about the authenticated user and the team the token is
     scoped to.
+- name: Participants
+  description: Manage participants, their data, and their schedules.
 - name: Pipelines
   description: Discover the node types a pipeline may contain and the resource ids
     it may reference, and edit a chatbot's pipeline a node at a time.
