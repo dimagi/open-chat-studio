@@ -82,6 +82,20 @@ class TestSpecChecks:
 
         assert [code for code, _ in findings(spec_cls)] == ["versioning.E002"]
 
+    def test_E003_a_one_to_one_reference_runs_first(self):
+        """A trigger's `action` travels before the first save, so it cannot read what a later member provides."""
+        trigger = apps.get_model("events", "StaticTrigger")
+        identity = frozenset(field.name for field in trigger._meta.concrete_fields) - {"action"}
+
+        spec_cls = declare(
+            model="events.StaticTrigger",
+            identity=identity,
+            event_logs=Member(provides="logs"),
+            action=Reference(Strategy.PRIVATE_CLONE, reads=("logs",)),
+        )
+
+        assert ids(spec_cls) == ["versioning.E003"]
+
     def test_E003_a_member_reads_before_anyone_provides(self):
         spec_cls = declare(
             consent_form=Reference(Strategy.REUSE_UNCHANGED),

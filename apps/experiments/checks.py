@@ -57,10 +57,11 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
             )
         )
 
+    # Execution order: a member that travels before the clone's first save runs ahead of the others.
     provided: set[str] = set()
-    for member in spec_cls.members:
+    for member in sorted(spec_cls.members, key=lambda member: not member.travels_before_insert(model)):
         messages.extend(
-            _error(spec_cls, f"{member.name} reads {key!r}, which no earlier member provides", "E003")
+            _error(spec_cls, f"{member.name} reads {key!r}, which no member run before it provides", "E003")
             for key in member.reads
             if key not in provided
         )

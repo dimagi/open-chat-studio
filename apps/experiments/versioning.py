@@ -382,6 +382,30 @@ def model_names(model) -> tuple[dict[str, Field], set[str]]:
     return forward, accessors
 
 
+def spec_of(row) -> "VersionSpec":
+    """The spec bound to `row`'s model; a row the framework carries generically has to have one."""
+    spec = VersionSpec.for_model(type(row))
+    if spec is None:
+        raise VersionSpecError(
+            f"{type(row)._meta.label} has no VersionSpec; declare one or carry its rows through a bridge"
+        )
+    return spec
+
+
+def private_clone(row, operation: Operation):
+    """A clone of `row` with no family link, travelled by its spec with `operation`'s semantics: published,
+    the clone has its own references pinned; copied, it keeps them; restored from a version, it has them
+    mapped back to working records. A model with no spec is cloned as it is."""
+    spec = VersionSpec.for_model(type(row))
+    if spec is None:
+        return row.create_new_version(is_copy=True)
+    if operation is Operation.PUBLISH:
+        return spec.publish(row, private=True)
+    if operation is Operation.COPY:
+        return spec.copy(row)
+    return spec.restore(row)
+
+
 class Member:
     """One declared part of a `VersionSpec`; subclasses say how it travels on each operation.
 
@@ -405,6 +429,10 @@ class Member:
 
     def revert(self, working, version) -> None:
         raise NotImplementedError
+
+    def travels_before_insert(self, model) -> bool:
+        """Whether the member runs before the clone's first save: a one-to-one target the insert has to hold."""
+        return False
 
     def check(self, model) -> list[tuple[str, str]]:
         """`(check id, message)` for each way this member fails to name something `model` has."""
@@ -450,26 +478,24 @@ class Reference(Member):
             case Strategy.LIVE_REFERENCE:
                 return target
             case Strategy.PRIVATE_CLONE:
-                return target.create_new_version(is_copy=True)
+                return private_clone(target, Operation.PUBLISH)
+
+    def travels_before_insert(self, model) -> bool:
+        field = model_names(model)[0].get(self.name)
+        return bool(field is not None and field.one_to_one)
 
     def check(self, model) -> list[tuple[str, str]]:
         field = model_names(model)[0].get(self.name)
         if field is None or not (field.many_to_one or field.one_to_one):
             return [("E001", f"{self.name} is a Reference but not a foreign key of {model._meta.label}")]
-        if field.one_to_one:
-            return [
-                (
-                    "E001",
-                    f"{self.name} is a one-to-one field, which a Reference cannot travel yet: the clone is inserted "
-                    "holding the working target before the members run",
-                )
-            ]
         return []
 
     def copy(self, working, copy, context: dict[str, Any]) -> None:
         self._require(context)
         target = getattr(working, self.name)
-        if target is not None and (self.owned or self.strategy is Strategy.PRIVATE_CLONE):
+        if target is not None and self.strategy is Strategy.PRIVATE_CLONE:
+            target = private_clone(target, Operation.COPY)
+        elif target is not None and self.owned:
             target = target.create_new_version(is_copy=True)
         setattr(copy, self.name, target)
         self._provide(context, target)
@@ -480,7 +506,7 @@ class Reference(Member):
         target = getattr(version, self.name)
         if self.strategy is Strategy.PRIVATE_CLONE:
             # A private target has no family to revert within, owned or not: the working row gets its own clone.
-            setattr(working, self.name, None if target is None else target.create_new_version(is_copy=True))
+            setattr(working, self.name, None if target is None else private_clone(target, Operation.REVERT))
             return
         if self.owned:
             if target is None:
@@ -488,28 +514,37 @@ class Reference(Member):
             current = getattr(working, self.name)
             if current is None:
                 raise ValueError(f"Cannot revert {self.name}: the working record has none")
+            if current.pk == target.pk:
+                # A restored row still holds the version's own target: it gets one of its own instead.
+                setattr(working, self.name, spec_of(target).restore(target))
+                return
             current.revert_to_version(target)
             return
         setattr(working, self.name, None if target is None else target.get_working_version())
 
 
 class OwnedSet(Member):
-    """Rows reached through reverse accessors that belong to this record.
+    """Rows reached through reverse foreign keys that belong to this record.
 
-    `via` is a bridge `(working, other, operation, context)` that carries the set until the rows' own
-    model has a spec; `accessors` names the reverse relations it covers, the member's own name by
-    default."""
+    Each child travels by its own spec, attached to the record being made through the foreign key the
+    accessor reverses: publish and copy make a child under the new row for every child of the working
+    one, and revert archives the working children and restores the version's as new working children.
+    `children(row, accessor)` narrows which rows travel; the default is every row the accessor reaches.
+    `via` is a bridge `(working, other, operation, context)` for a set whose rows need more than that,
+    and what it returns is what the member `provides`."""
 
     def __init__(
         self,
         *,
-        via: Callable[[Any, Any, Operation, dict[str, Any]], Any],
+        via: Callable[..., Any] | None = None,
         accessors: tuple[str, ...] | None = None,
+        children: Callable[[Any, str], Any] | None = None,
         reads: tuple[str, ...] = (),
         provides: str | None = None,
     ):
         super().__init__(reads=reads, provides=provides)
         self.via = via
+        self.children = children
         self._accessors = accessors
 
     @property
@@ -517,32 +552,85 @@ class OwnedSet(Member):
         return self._accessors or (self.name,)
 
     def publish(self, working, version, context: dict[str, Any]) -> None:
-        self._require(context)
-        self._provide(context, self.via(working, version, Operation.PUBLISH, context))
+        self._travel(working, version, Operation.PUBLISH, context)
 
     def copy(self, working, copy, context: dict[str, Any]) -> None:
-        self._require(context)
-        self._provide(context, self.via(working, copy, Operation.COPY, context))
+        self._travel(working, copy, Operation.COPY, context)
 
     def revert(self, working, version) -> None:
-        self.via(working, version, Operation.REVERT, {})
+        if self.via is not None:
+            self.via(working, version, Operation.REVERT, {})
+            return
+        for accessor in self.accessors:
+            parent = self._parent_field(type(working), accessor)
+            stale = list(self._rows(working, accessor))
+            for child in self._rows(version, accessor):
+                spec_of(child).restore(child, attach={parent: working})
+            for child in stale:
+                child.archive()
+
+    def _travel(self, working, other, operation: Operation, context: dict[str, Any]) -> None:
+        self._require(context)
+        if self.via is not None:
+            self._provide(context, self.via(working, other, operation, context))
+            return
+        self._carry(working, other, operation)
+
+    def _carry(self, source, target, operation: Operation) -> None:
+        for accessor in self.accessors:
+            parent = self._parent_field(type(source), accessor)
+            for child in self._rows(source, accessor):
+                spec = spec_of(child)
+                if operation is Operation.PUBLISH:
+                    spec.publish(child, attach={parent: target})
+                else:
+                    spec.copy(child, attach={parent: target})
+
+    def _rows(self, row, accessor: str):
+        if self.children is not None:
+            return self.children(row, accessor)
+        return getattr(row, accessor).all()
+
+    @staticmethod
+    def _relation(model, accessor: str):
+        for field in model._meta.get_fields():
+            if field.is_relation and field.auto_created and field.get_accessor_name() == accessor:
+                return field
+        raise FieldDoesNotExist(f"{model._meta.label} has no related accessor {accessor!r}")
+
+    @classmethod
+    def _parent_field(cls, model, accessor: str) -> str:
+        return cls._relation(model, accessor).field.name
 
     def check(self, model) -> list[tuple[str, str]]:
+        label = model._meta.label
         accessors = model_names(model)[1]
-        return [
-            ("E001", f"{self.name} covers {accessor!r}, which is not a related accessor of {model._meta.label}")
+        findings = [
+            ("E001", f"{self.name} names {accessor!r}, which is not a related accessor of {label}")
             for accessor in self.accessors
             if accessor not in accessors
         ]
+        if self.via is not None:
+            return findings
+        if self.provides:
+            findings.append(
+                ("E001", f"{self.name} provides {self.provides!r} but a set carried generically provides nothing")
+            )
+        findings.extend(
+            ("E001", f"{self.name} carries {accessor!r} generically, which is not a reverse foreign key")
+            for accessor in self.accessors
+            if accessor in accessors and not self._relation(model, accessor).one_to_many
+        )
+        return findings
 
 
 class ParamReference(Member):
-    """An id, or a list of ids under `many`, stored under `key` in the JSON field `json_field`; the record
-    it names travels by `strategy`.
-
-    `fk_field` (the member's own name by default) is the FK or M2M column that mirrors the id, which a
-    revert reads the versioned record from. `archiving` says what happens to the referenced record when
-    a version holding the reference is archived; `display_name` labels the value in version details."""
+    """An id, or with `many` a list of ids, under `key` in the row's `json_field`, naming a record of
+    `model_label` that travels by `strategy`, stored as `id_type` (node params hold ids as strings). `fk_field`
+    is the column that mirrors the id, the member's own name by default; an unmirrored reference
+    (`mirrored=False`) has the id in params as its only record. `archiving` says what happens to the
+    referenced record when a version holding it is archived, and `display_name` labels the param in
+    version details."""
 
     def __init__(
         self,
@@ -552,6 +640,8 @@ class ParamReference(Member):
         *,
         json_field: str = "params",
         fk_field: str | None = None,
+        mirrored: bool = True,
+        id_type: type = str,
         many: bool = False,
         archiving: Archiving = Archiving.KEEP,
         display_name: str | None = None,
@@ -564,6 +654,8 @@ class ParamReference(Member):
         self.strategy = Strategy(strategy)
         self.json_field = json_field
         self._fk_field = fk_field
+        self.mirrored = mirrored
+        self.id_type = id_type
         self.many = many
         self.archiving = Archiving(archiving)
         self._display_name = display_name
@@ -571,8 +663,9 @@ class ParamReference(Member):
             raise VersionSpecError("Versioning multi-ID params is not supported; a many param is a live reference")
 
     @property
-    def fk_field(self) -> str:
-        return self._fk_field or self.name
+    def fk_field(self) -> str | None:
+        """The column that mirrors the id; None when nothing does."""
+        return (self._fk_field or self.name) if self.mirrored else None
 
     @property
     def display_name(self) -> str:
@@ -603,26 +696,34 @@ class ParamReference(Member):
         if instance is None or instance.is_a_version:
             return
         travelled = reuse_or_version(instance) if self.strategy is Strategy.REUSE_UNCHANGED else self._travel(instance)
-        params[self.key] = str(travelled.id)
+        params[self.key] = self.id_type(travelled.id)
 
     def _travel(self, instance):
         if self.strategy is Strategy.PRIVATE_CLONE:
-            return instance.create_new_version(is_copy=True)
+            return private_clone(instance, Operation.PUBLISH)
         return instance.create_new_version()
 
     def map_back(self, row, params: dict) -> None:
-        """Rewrite `params[key]` from the versioned record `row`'s `fk_field` holds back to its working id, or
-        for a private clone to a fresh clone the working row owns; a reference whose record is gone is cleared."""
+        """Rewrite `params[key]` from the versioned record `row` holds back to its working id, or for a private
+        clone to a fresh clone the working row owns; a reference whose record is gone is cleared."""
         if self.strategy is Strategy.LIVE_REFERENCE:
             return
-        instance = getattr(row, self.fk_field)
+        instance = self._held(row)
         if instance is None:
             if params.get(self.key):
                 params[self.key] = None
             return
         if self.strategy is Strategy.PRIVATE_CLONE:
-            instance = instance.create_new_version(is_copy=True)
-        params[self.key] = str(instance.get_working_version_id())
+            instance = private_clone(instance, Operation.REVERT)
+        params[self.key] = self.id_type(instance.get_working_version_id())
+
+    def _held(self, row):
+        """The record `row` holds for this param: what its mirror column points at, or, unmirrored, the record
+        the id in its own json field names."""
+        if self.fk_field is not None:
+            return getattr(row, self.fk_field)
+        held = getattr(row, self.json_field).get(self.key)
+        return self.model.objects.filter(id=held).first() if held else None
 
     def archive_referenced(self, params: dict) -> None:
         """Archive the record(s) `params[key]` names, per `archiving`."""
@@ -664,11 +765,11 @@ class ParamReference(Member):
         findings = []
         if self.json_field not in forward:
             findings.append(("E001", f"{self.name} reads {self.json_field!r}, which is not a field of {label}"))
-        mirror = forward.get(self.fk_field)
-        if mirror is None or not (mirror.many_to_one or mirror.many_to_many):
+        mirror = forward.get(self.fk_field) if self.fk_field else None
+        if self.mirrored and (mirror is None or not (mirror.many_to_one or mirror.many_to_many)):
             findings.append(("E001", f"{self.name} mirrors {self.fk_field!r}, which is not a relation of {label}"))
             mirror = None
-        elif mirror.many_to_many is not self.many:
+        elif mirror is not None and mirror.many_to_many is not self.many:
             held = "a list of ids" if self.many else "one id"
             findings.append(
                 ("E001", f"{self.name} holds {held} but mirrors {self.fk_field!r}, whose cardinality differs")
@@ -755,6 +856,11 @@ class VersionSpec:
     def numbered(self) -> bool:
         return _has_field(self.model, "version_number")
 
+    @property
+    def linked(self) -> bool:
+        """Whether the model keeps a family link (a `working_version` column); a privately cloned model may not."""
+        return _has_field(self.model, "working_version")
+
     @classmethod
     def param_references(cls) -> tuple["ParamReference", ...]:
         return tuple(member for member in cls.members if isinstance(member, ParamReference))
@@ -765,7 +871,7 @@ class VersionSpec:
         return self.members
 
     def on_clone(self, working, clone, **options) -> None:
-        """Model-specific work on the clone before its first save: its parent, a renamed key."""
+        """Model-specific work on the clone before its first save: a renamed key, a derived field."""
 
     def on_publish(self, working, version, **options) -> None:
         """Model-specific work after the members, before the version's final save."""
@@ -777,38 +883,72 @@ class VersionSpec:
         """Model-specific work after the working row and its members are written."""
 
     @transaction.atomic()
-    def publish(self, working, **options):
-        """Snapshot `working` into a new version, numbering it and advancing the working row."""
+    def publish(self, working, *, private: bool = False, attach: dict[str, Any] | None = None, **options):
+        """Snapshot `working` into a new version, numbering it and advancing the working row. A `private`
+        snapshot has no family link and no number: it belongs to the row that references it. `attach`
+        sets fields on the clone before its first save (the parent an owned row is made under)."""
         version = self._clone(working)
-        version.working_version_id = working.pk
+        if self.linked:
+            version.working_version_id = None if private else working.pk
         if self.numbered:
-            version.version_number = self._next_number(working, version.version_number)
+            version.version_number = 1 if private else self._next_number(working, version.version_number)
         self._regenerate(version)
+        self._attach(version, attach)
         self.on_clone(working, version, **options)
-        version.save()
+        early, late = self._phases(working)
         context: dict[str, Any] = {}
-        for member in self.members_for(working):
+        for member in early:
+            member.publish(working, version, context)
+        version.save()
+        for member in late:
             member.publish(working, version, context)
         self.on_publish(working, version, **options)
         version.save()
         return version
 
     @transaction.atomic()
-    def copy(self, working, **options):
+    def copy(self, working, *, attach: dict[str, Any] | None = None, **options):
         """Duplicate `working` into a new working record with no family link, numbered from one."""
         copy = self._clone(working)
-        copy.working_version_id = None
+        if self.linked:
+            copy.working_version_id = None
         if self.numbered:
             copy.version_number = 1
         self._regenerate(copy)
+        self._attach(copy, attach)
         self.on_clone(working, copy, **options)
-        copy.save()
+        early, late = self._phases(working)
         context: dict[str, Any] = {}
-        for member in self.members_for(working):
+        for member in early:
+            member.copy(working, copy, context)
+        copy.save()
+        for member in late:
             member.copy(working, copy, context)
         self.on_copy(working, copy, **options)
         copy.save()
         return copy
+
+    @transaction.atomic()
+    def restore(self, version, *, attach: dict[str, Any] | None = None, **options):
+        """A new working record made from `version`: its content as the version holds it, with the records
+        its members name mapped back to working ones, as a revert maps them. For a version whose working
+        counterpart is gone: an owned row the working set no longer has, a private target."""
+        working = self._clone(version)
+        if self.linked:
+            working.working_version_id = None
+        if self.numbered:
+            working.version_number = 1
+        self._regenerate(working)
+        self._attach(working, attach)
+        self.on_clone(version, working, **options)
+        early, late = self._phases(working)
+        for member in early:
+            member.revert(working, version)
+        working.save()
+        for member in late:
+            member.revert(working, version)
+        working.save()
+        return working
 
     @transaction.atomic()
     def revert(self, working, version) -> None:
@@ -829,6 +969,18 @@ class VersionSpec:
         working.save()
         self.on_revert(working, version)
 
+    def _phases(self, row) -> tuple[tuple[Member, ...], tuple[Member, ...]]:
+        """The members for `row` split around the clone's first save: a one-to-one target has to be in place
+        before the insert, everything else needs the clone's primary key."""
+        members = self.members_for(row)
+        early = tuple(member for member in members if member.travels_before_insert(self.model))
+        return early, tuple(member for member in members if member not in early)
+
+    @staticmethod
+    def _attach(clone, attach: dict[str, Any] | None) -> None:
+        for name, value in (attach or {}).items():
+            setattr(clone, name, value)
+
     def _next_number(self, working, current: int) -> int:
         """Advance the working row past `current`, the number `_clone` read under its lock, so two
         publishers never share one; `working` is brought in step with the row."""
@@ -836,11 +988,11 @@ class VersionSpec:
         working.save(update_fields=["version_number"])
         return current
 
-    def _clone(self, working):
-        """A detached copy of the working row, read under a row lock held for the rest of the transaction:
-        the members then traverse rows consistent with the one they snapshot (a builder save takes the
-        same lock first), and a numbered row is advanced from the number read here."""
-        clone = self.model.objects.select_for_update().get(pk=working.pk)
+    def _clone(self, source):
+        """A detached copy of `source`, read under a row lock held for the rest of the transaction: the
+        members then traverse rows consistent with the one they snapshot (a builder save takes the same
+        lock first), and a numbered row is advanced from the number read here."""
+        clone = self.model.objects.select_for_update().get(pk=source.pk)
         clone.pk = None
         clone.id = None
         clone._state.adding = True
@@ -883,7 +1035,7 @@ class VersionsMixin:
         new_instance.pk = None
         new_instance.id = None
         new_instance._state.adding = True
-        if hasattr(new_instance, "working_version_id") and not is_copy:
+        if not is_copy:
             new_instance.working_version_id = working_version_id
 
         if save:
