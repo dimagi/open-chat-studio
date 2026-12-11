@@ -144,16 +144,12 @@ DEFAULT_LLM_PROVIDER_MODELS = {
     "deepseek": [
         # DeepSeek-V4.1-Flash (llm-stats id `deepseek-v4.1-flash`). api.deepseek.com serves it as
         # `deepseek-flash`; the two dated names below are still accepted but now route here.
-        Model("deepseek-flash", 1000000),
-        # llm-stats lists this model under its open-weights name (deepseek-v4-flash-0731), but
-        # api.deepseek.com only serves the undated alias, which is what we have to send.
-        Model("deepseek-v4-flash", 1000000, is_default=True),
+        Model("deepseek-flash", 1000000, is_default=True),
+        Model("deepseek-v4-flash", 1000000, deprecated=True, replacement="deepseek-flash"),
         Model("deepseek-v4-pro", 1000000, is_translation_default=True),
-        # Experimental vision variant of deepseek-v4-flash. Same 1M context and text rates as
-        # the base model; images are tokenised by dimension and billed as input tokens.
-        Model("deepseek-v4-flash-vision-exp", 1000000),
-        Model("deepseek-chat", 128000, deprecated=True, replacement="deepseek-v4-flash"),
-        Model("deepseek-reasoner", 128000, deprecated=True, replacement="deepseek-v4-flash"),
+        Model("deepseek-v4-flash-vision-exp", 1000000, deprecated=True, replacement="deepseek-flash"),
+        Model("deepseek-chat", 128000, deprecated=True, replacement="deepseek-flash"),
+        Model("deepseek-reasoner", 128000, deprecated=True, replacement="deepseek-flash"),
     ],
     "minimax": [
         Model("MiniMax-M3", k(1000), is_default=True),
