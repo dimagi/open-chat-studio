@@ -8,6 +8,7 @@ from apps.api.permissions import BASE_PERMISSION_CLASSES, DjangoModelPermissions
 from apps.api.v2.participants.permissions import DeleteRequiresAllData
 from apps.experiments.models import Participant
 from apps.oauth.permissions import TokenHasOAuthResourceScope
+from apps.participants.services import delete_participant
 
 
 class ParticipantDetailView(GenericAPIView):
@@ -30,8 +31,10 @@ class ParticipantDetailView(GenericAPIView):
             "Permanently delete a participant together with their sessions, messages, participant data and "
             "scheduled messages on every chatbot. This cannot be undone.\n\n"
             "Traces and usage records are kept, with their link to the participant, session and messages "
-            "removed. A trace keeps its snapshot of the participant's data and session state, and the request "
-            "and response bodies of any custom actions it called. Cost and token totals are unchanged, but the "
+            "removed. The participant's data and session state recorded on those traces, their error messages, "
+            "and the request and response bodies of any custom actions they called are erased. The deletion is "
+            "recorded in the team's audit log by the participant's public id and platform. Data already sent "
+            "to an external tracing provider is not affected. Cost and token totals are unchanged, but the "
             "deleted participant's spend no longer appears under any participant. Message, session and "
             "participant counts no longer include the deleted participant, for past periods too."
         ),
@@ -53,5 +56,5 @@ class ParticipantDetailView(GenericAPIView):
     )
     def delete(self, request, id) -> Response:
         participant = get_object_or_404(self.get_queryset(), public_id=id)
-        participant.delete()
+        delete_participant(participant)
         return Response(status=status.HTTP_204_NO_CONTENT)

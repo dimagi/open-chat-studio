@@ -1,14 +1,17 @@
 import pytest
+from field_audit import enable_audit
+from field_audit.models import AuditEvent
 
 from apps.chat.models import Chat
 from apps.cost_tracking.models import UsageRecord
 from apps.experiments.models import ExperimentSession, Participant, ParticipantData
+from apps.participants.services import PARTICIPANT_AUDIT_CLASS_PATH
 from apps.teams.backends import CHAT_VIEWER_GROUP, CHATBOT_ADMIN_GROUP, add_user_to_team
-from apps.trace.models import Trace
+from apps.trace.models import CustomActionRequest, Trace
 from apps.utils.factories.cost_tracking import UsageRecordFactory
 from apps.utils.factories.experiment import ExperimentSessionFactory, ParticipantFactory
 from apps.utils.factories.team import TeamWithUsersFactory
-from apps.utils.factories.traces import TraceFactory
+from apps.utils.factories.traces import CustomActionRequestFactory, TraceFactory
 from apps.utils.factories.user import UserFactory
 from apps.utils.tests.clients import ApiTestClient
 
@@ -61,10 +64,46 @@ def test_delete_keeps_traces_and_usage_records(team, participant):
     trace = Trace.objects.get(id=trace.id)
     assert (trace.participant_id, trace.session_id) == (None, None)
     assert trace.experiment_id == session.experiment_id
-    assert trace.participant_data == {"name": "John"}
     usage = UsageRecord.objects.get(id=usage.id)
     assert (usage.participant_id, usage.session_id) == (None, None)
     assert (usage.experiment_id, usage.trace_id) == (session.experiment_id, trace.id)
+
+
+@pytest.mark.django_db()
+def test_delete_clears_personal_data_on_their_traces(team, participant):
+    session = ExperimentSessionFactory.create(team=team, participant=participant)
+    trace = TraceFactory.create(
+        team=team,
+        session=session,
+        participant=participant,
+        participant_data={"name": "Ana"},
+        participant_data_diff=[["change", "name", ["A", "Ana"]]],
+        session_state={"answer": "1 Main St"},
+    )
+    CustomActionRequestFactory.create(trace=trace, request_body='{"name": "Ana"}', response_body='{"ok": true}')
+
+    response = ApiTestClient(team.members.first(), team).delete(url(participant))
+
+    assert response.status_code == 204, response.content
+    trace.refresh_from_db()
+    assert trace.participant_data == {}
+    assert trace.participant_data_diff == []
+    assert trace.session_state == {}
+    request = CustomActionRequest.objects.get(trace=trace)
+    assert (request.request_body, request.response_body) == ("", "")
+
+
+@pytest.mark.django_db()
+def test_delete_is_audited_with_the_caller(team, participant):
+    user = team.members.first()
+
+    with enable_audit():
+        ApiTestClient(user, team).delete(url(participant))
+
+    event = AuditEvent.objects.get(object_class_path=PARTICIPANT_AUDIT_CLASS_PATH, object_pk=participant.id)
+    assert event.is_delete
+    assert event.change_context["username"] == user.username
+    assert event.change_context["team"] == team.id
 
 
 @pytest.mark.django_db()

@@ -32,6 +32,7 @@ from apps.participants.forms import (
     ParticipantImportForm,
     TriggerBotForm,
 )
+from apps.participants.services import delete_participant
 from apps.teams.decorators import login_and_team_required
 from apps.teams.mixins import LoginAndTeamRequiredMixin
 from apps.utils.redirects import safe_redirect_url
@@ -569,7 +570,7 @@ class DeleteParticipant(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View
 
     def delete(self, request, team_slug: str, pk: int):
         participant = get_object_or_404(Participant, id=pk, team=request.team)
-        participant.delete()
+        delete_participant(participant)
         messages.success(request, "Participant deleted")
         return HttpResponse()
 
