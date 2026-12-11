@@ -24,7 +24,7 @@ foundation. The foundation depends on nothing above it.
 flowchart TD
     EP["Entry points<br/>api · web · admin · dashboard · prelogin · users · oauth · sso"]
     DOM["Domain & runtime<br/>experiments · chatbots · pipelines · custom_actions · service_providers<br/>chat · channels · participants · slack · documents · files"]
-    FEAT["Evaluation, analytics & support<br/>evaluations · human_annotations · annotations · assessments<br/>trace · events · cost_tracking · usage_metrics · analysis · moderation · ocs_notifications · banners · help · filters · mcp_integrations"]
+    FEAT["Evaluation, analytics & support<br/>evaluations · human_annotations · annotations · assessments<br/>trace · events · cost_tracking · usage_metrics · moderation · ocs_notifications · banners · help · filters · mcp_integrations"]
     FND["Foundation<br/>teams · utils · generics · web · audit · data_migrations"]
 
     EP --> DOM
@@ -82,7 +82,7 @@ Features layered on top of the domain, plus supporting services.
 | `events` | Event triggers and scheduled actions. |
 | `cost_tracking` | LLM usage and cost accounting. |
 | `usage_metrics` | Shared activity-metric read path (sessions, messages, participants) for the dashboard, usage API, admin reports and chatbot list: the exclusion predicates (`filters.py`), the granularity and bucket vocabulary (`buckets.py`) and the metric functions. Definitions in ADR-0051. Models-free. |
-| `analysis` | Analysis pipelines over conversation data. |
+| `analysis` | Retired Session Analysis feature. Historical migrations only, the last of which drops its tables. Kept installed so Django owns the migration graph. |
 | `moderation` | Abuse detection: the participant denylist (`DeniedParticipant`), the abuse rules, the `moderate_message` task that runs a message through the team's moderation provider, the services that record the result on the message and give strikes (blocking a participant automatically at the strike limit), the enforcement helpers, the message counts by moderation status, and the Moderation section of team settings. Moderation providers live in `service_providers`. Called from `channels`, `api`, `experiments` and `participants`. |
 | `ocs_notifications` | In-app notifications. |
 | `banners` | Site banners. |

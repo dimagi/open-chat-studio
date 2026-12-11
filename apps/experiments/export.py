@@ -11,11 +11,11 @@ from typing import Any
 
 import dictdiffer
 
-from apps.analysis.translation import get_message_content
 from apps.annotations.models import Tag, UserComment
 from apps.chat.models import ChatMessage
 from apps.experiments.filters import ExperimentSessionFilter
 from apps.experiments.models import ExperimentSession
+from apps.experiments.translation import get_message_content
 from apps.human_annotations.models import AnnotationItem
 from apps.service_providers.tracing import OCS_TRACE_PROVIDER
 from apps.utils.csv_export import neutralize_csv_formula

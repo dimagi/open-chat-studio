@@ -33,8 +33,6 @@ class Flags(FlagInfo, Enum):
 
     OPEN_AI_VOICE_ENGINE = ("flag_open_ai_voice_engine", "Enables OpenAI voice synthesis for audio responses")
 
-    SESSION_ANALYSIS = ("flag_session-analysis", "Enables detailed session analysis and reporting")
-
     SSO_LOGIN = ("flag_sso_login", "Enables Single Sign-On authentication integration", "")
 
     COMMCARE_CONNECT = ("flag_commcare_connect", "Enables integration with CommCare Connect platform", "")
