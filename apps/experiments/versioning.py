@@ -1213,3 +1213,20 @@ class ExperimentVersionSpec(VersionSpec):
         if copy.pipeline:
             copy.pipeline.name = copy.name
             copy.pipeline.save(update_fields=["name"])
+
+
+class SourceMaterialVersionSpec(VersionSpec):
+    """Content only: a source material travels whole."""
+
+    class Meta:
+        model = "experiments.SourceMaterial"
+        identity = frozenset({"id", "team", "created_at", "updated_at", "working_version", "is_archived"})
+
+
+class ConsentFormVersionSpec(VersionSpec):
+    """Content only; being the team's default is a property of the working form, never of a version or a copy."""
+
+    class Meta:
+        model = "experiments.ConsentForm"
+        identity = frozenset({"id", "team", "created_at", "updated_at", "working_version", "is_archived", "is_default"})
+        regenerated = {"is_default": lambda: False}

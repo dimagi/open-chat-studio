@@ -283,12 +283,6 @@ class ConsentForm(BaseTeamModel, VersionsMixin):
         self.experiments.update(consent_form_id=Subquery(consent_form_id), audit_action=AuditAction.AUDIT)
         return True
 
-    def create_new_version(self, save=True):  # ty: ignore[invalid-method-override]
-        new_version = super().create_new_version(save=False)
-        new_version.is_default = False
-        new_version.save()
-        return new_version
-
     def get_fields_to_exclude(self):
         return [*super().get_fields_to_exclude(), "is_default"]
 
