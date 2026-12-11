@@ -10,6 +10,7 @@ from apps.api.v2.discovery import (
     PipelineNodeView,
     PipelineOptionsView,
 )
+from apps.api.v2.participants.views import ParticipantDetailView
 from apps.api.v2.pipeline_edit.views import PipelineEdgeEditView, PipelineNodeEditView
 from apps.api.v2.resources.views import ConsentFormViewSet, SourceMaterialViewSet
 from apps.api.v2.sync.views import SessionListView
@@ -51,6 +52,7 @@ urlpatterns = [
     path("me/", views.MeView.as_view(), name="me"),
     path("usage/", UsageView.as_view(), name="usage"),
     path("sessions/", SessionListView.as_view(), name="session-list"),
+    path("participants/<uuid:id>/", ParticipantDetailView.as_view(), name="participant-detail"),
     path("trigger_bot/", TriggerBotMessageView.as_view(), name="trigger_bot"),
     path("chatbot/options/", ChatbotOptionsView.as_view(), name="chatbot-options"),
     path("pipeline/nodes/", PipelineNodesView.as_view(), name="pipeline-nodes"),
