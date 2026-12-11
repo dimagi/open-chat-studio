@@ -7,6 +7,8 @@ from django.core.exceptions import FieldDoesNotExist
 from .versioning import Member, OwnedSet, Reference, Strategy, VersionsMixin, VersionSpec
 
 FAMILY_COLUMNS = ("working_version", "is_archived")
+# Models that predate the check; each leaves this set when it gets the columns or a spec clones it privately.
+KNOWN_WITHOUT_FAMILY_COLUMNS = frozenset({"custom_actions.customactionoperation", "events.eventaction"})
 
 
 @checks.register(checks.Tags.models)
@@ -38,6 +40,15 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
             _error(spec_cls, f"Meta.{attribute} names {name!r}, which is not a field of {label}", "E004")
             for name in sorted(names - forward.keys())
         )
+    messages.extend(
+        _error(
+            spec_cls,
+            f"Meta.regenerated_fields names {name!r}, which is not in Meta.identity_fields, so it would be "
+            "regenerated on every snapshot and copied back by a revert",
+            "E004",
+        )
+        for name in sorted((regenerated.keys() & forward.keys()) - identity)
+    )
 
     for member in spec_cls.members:
         messages.extend(_check_member_names(spec_cls, member, label, forward, accessors))
@@ -45,7 +56,8 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
     declared = {member.name for member in spec_cls.members}
     for field in model._meta.concrete_fields:
         target = field.related_model
-        if not (field.many_to_one and isinstance(target, type) and issubclass(target, VersionsMixin)):
+        references = field.many_to_one or field.one_to_one
+        if not (references and isinstance(target, type) and issubclass(target, VersionsMixin)):
             continue
         if field.name in identity or field.name in declared:
             continue
@@ -84,6 +96,20 @@ def _check_member_names(spec_cls, member: Member, label: str, forward: dict, acc
             for accessor in member.accessors
             if accessor not in accessors
         ]
+    unimplemented = [
+        operation
+        for operation in ("publish", "copy", "revert")
+        if getattr(type(member), operation) is getattr(Member, operation)
+    ]
+    if unimplemented:
+        return [
+            _error(
+                spec_cls,
+                f"{member.name} is a {type(member).__name__} that does not implement {', '.join(unimplemented)}; "
+                "declare a Reference or an OwnedSet",
+                "E001",
+            )
+        ]
     if member.name not in forward and member.name not in accessors:
         return [_error(spec_cls, f"{member.name} is not a field or related accessor of {label}", "E001")]
     return []
@@ -99,7 +125,8 @@ def check_versioned_models() -> list[checks.CheckMessage]:
     }
     messages: list[checks.CheckMessage] = []
     for model in apps.get_models():
-        if not issubclass(model, VersionsMixin) or model._meta.label_lower in privately_cloned:
+        exempt = privately_cloned | KNOWN_WITHOUT_FAMILY_COLUMNS
+        if not issubclass(model, VersionsMixin) or model._meta.label_lower in exempt:
             continue
         present = {field.name for field in model._meta.concrete_fields}
         missing = [column for column in FAMILY_COLUMNS if column not in present]
