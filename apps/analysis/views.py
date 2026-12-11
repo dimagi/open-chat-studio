@@ -13,7 +13,7 @@ from django_tables2 import RequestConfig, SingleTableView
 
 from apps.annotations.prefetch import chat_tagged_items_prefetch
 from apps.chatbots.tables import ChatbotSessionsTable
-from apps.experiments.export import export_rows_to_csv_stream, generate_export_rows
+from apps.experiments.export import export_column_keys_for_user, export_rows_to_csv_stream, generate_export_rows
 from apps.experiments.models import Experiment, ExperimentSession
 from apps.generics.breadcrumbs import BreadcrumbsMixin, Crumb
 from apps.teams.mixins import LoginAndTeamRequiredMixin
@@ -29,7 +29,7 @@ def _analysis_root(team_slug: str) -> Crumb:
     return (_("Session Analysis"), reverse("analysis:list", args=[team_slug]))
 
 
-class TranscriptAnalysisListView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class TranscriptAnalysisListView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = TranscriptAnalysis
     table_class = TranscriptAnalysisTable
     template_name = "analysis/list.html"
@@ -177,7 +177,12 @@ def download_analysis_results(request, team_slug, pk):
 def export_sessions(request, team_slug, pk):
     analysis = get_object_or_404(TranscriptAnalysis, id=pk, team=request.team)
     sessions = analysis.sessions.all()
-    rows = generate_export_rows(analysis.experiment, sessions, translation_language=analysis.translation_language)
+    rows = generate_export_rows(
+        analysis.experiment,
+        sessions,
+        translation_language=analysis.translation_language,
+        columns=export_column_keys_for_user(request.user),
+    )
     response = StreamingHttpResponse(export_rows_to_csv_stream(rows), content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{analysis.name}_sessions_export.csv"'
     return response

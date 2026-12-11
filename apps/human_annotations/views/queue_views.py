@@ -10,14 +10,13 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.db.models import Count, Exists, OuterRef, Prefetch, Subquery, Sum
 from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import CreateView, DetailView, TemplateView, UpdateView
 from django_tables2 import LazyPaginator, SingleTableView
-from waffle import flag_is_active
 
 from apps.annotations.prefetch import attach_chat_tagged_items
 from apps.channels.models import ChannelPlatform
@@ -28,7 +27,6 @@ from apps.experiments.models import ExperimentSession
 from apps.filters.models import FilterSet
 from apps.human_annotations.filters import AnnotationItemFilter, AnnotationSessionFilter
 from apps.teams.decorators import login_and_team_required
-from apps.teams.flags import Flags
 from apps.teams.mixins import LoginAndTeamRequiredMixin
 from apps.web.dynamic_filters.datastructures import FilterParams
 
@@ -51,7 +49,7 @@ class AnnotationQueueHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Te
     template_name = "generic/object_home.html"
     permission_required = "human_annotations.view_annotationqueue"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         ctx = {
             "active_tab": "annotation_queues",
             "title": "Annotation Queues",
@@ -63,7 +61,7 @@ class AnnotationQueueHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Te
         return ctx
 
 
-class AnnotationQueueTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class AnnotationQueueTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = AnnotationQueue
     table_class = AnnotationQueueTable
     template_name = "table/single_table.html"
@@ -194,7 +192,7 @@ class AnnotationQueueDetail(LoginAndTeamRequiredMixin, PermissionRequiredMixin, 
         return context
 
 
-class AnnotationQueueItemsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class AnnotationQueueItemsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = AnnotationItem
     table_class = AnnotationItemTable
     template_name = "table/single_table.html"
@@ -227,7 +225,7 @@ def _get_base_session_queryset(request, filter_params=None):
         filter_params = FilterParams.from_request(request)
     queryset = ExperimentSession.objects.filter(team=request.team).exclude(platform=ChannelPlatform.EVALUATIONS)
     session_filter = AnnotationSessionFilter()
-    return session_filter.apply(queryset, filter_params=filter_params, timezone=timezone)
+    return session_filter.apply(queryset, filter_params=filter_params, timezone=timezone, user=request.user)
 
 
 def _get_available_sessions_queryset(request, queue_pk, filter_params=None):
@@ -237,7 +235,7 @@ def _get_available_sessions_queryset(request, queue_pk, filter_params=None):
     return queryset.filter(Exists(ChatMessage.objects.filter(chat=OuterRef("chat"))))
 
 
-class AnnotationQueueSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class AnnotationQueueSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """Filterable, paginated session table for selecting sessions to add to a queue."""
 
     model = ExperimentSession
@@ -285,7 +283,7 @@ class AddSessionsToQueue(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Vie
         sessions_count_url = reverse("human_annotations:queue_sessions_count", args=[team_slug, pk])
         filter_context = get_filter_context_data(
             request.team,
-            columns=AnnotationSessionFilter.columns(request.team),
+            columns=AnnotationSessionFilter.columns(request.team, user=request.user),
             filter_class=AnnotationSessionFilter,
             table_url=table_url,
             table_container_id="sessions-table",
@@ -393,11 +391,6 @@ class AddSessionsToQueue(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Vie
 
 class AddSessionToQueueFromSession(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View):
     permission_required = "human_annotations.add_annotationitem"
-
-    def dispatch(self, request, *args, **kwargs):
-        if not flag_is_active(request, Flags.HUMAN_ANNOTATIONS.slug):
-            raise Http404
-        return super().dispatch(request, *args, **kwargs)
 
     def get(self, request, team_slug: str, session_id: str):
         session = get_object_or_404(ExperimentSession, external_id=session_id, team=request.team)

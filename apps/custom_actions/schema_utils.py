@@ -34,7 +34,7 @@ def get_standalone_spec(server_url: str, openapi_spec: dict, path: str, method: 
 
 def trim_spec(openapi_spec: dict) -> dict:
     """Removes unnecessary keys from the OpenAPI spec.
-    If there are any refs in the schema, they will be resolved.
+    Refs are resolved one level deep; `components` is kept so that nested refs still resolve.
     """
     openapi_spec = resolve_references(openapi_spec)
     trimmed = {key: value for key, value in openapi_spec.items() if key in TOP_LEVEL_KEYS}
@@ -42,7 +42,9 @@ def trim_spec(openapi_spec: dict) -> dict:
     return trimmed
 
 
-TOP_LEVEL_KEYS = ("openapi", "info", "paths")
+# `components` is kept because `resolve_references` only substitutes one level deep: a `$ref`
+# nested inside a resolved target (e.g. an enum used via `allOf`) still points into it.
+TOP_LEVEL_KEYS = ("openapi", "info", "paths", "components")
 OPERATION_KEYS = ("parameters", "requestBody", "tags", "summary", "description", "operationId")
 
 

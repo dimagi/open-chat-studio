@@ -8,12 +8,25 @@ from apps.experiments.checks import check_spec, check_version_specs
 from apps.experiments.versioning import ExperimentVersionSpec, Member, OwnedSet, Reference, Strategy, VersionSpec
 
 EXPERIMENT = "experiments.Experiment"
-IDENTITY = ExperimentVersionSpec().identity
+IDENTITY = ExperimentVersionSpec().identity_fields
 
 
-def declare(*, model=EXPERIMENT, identity=IDENTITY, regenerated=None, **members):
-    meta = type("Meta", (), {"model": model, "identity": identity, "regenerated": regenerated or {}})
-    return type("ThrowawaySpec", (VersionSpec,), {"Meta": meta, **members})
+def declare(*, model=EXPERIMENT, identity_fields=IDENTITY, regenerated_fields=None, **members):
+    meta = {"model": model, "identity_fields": identity_fields, "regenerated_fields": regenerated_fields or {}}
+    return type("ThrowawaySpec", (VersionSpec,), {"Meta": type("Meta", (), meta), **members})
+
+
+class Carried(Member):
+    """A member kind of the test's own: it implements the operations, so it may be declared."""
+
+    def publish(self, working, version, context):
+        pass
+
+    def copy(self, working, copy, context):
+        pass
+
+    def revert(self, working, version):
+        pass
 
 
 def bridge(working, other, operation, context):
@@ -46,7 +59,9 @@ class TestSpecChecks:
             pytest.param("seed_message", Reference(Strategy.NEW_VERSION), id="reference-on-a-plain-field"),
             pytest.param("nothing_here", Reference(Strategy.NEW_VERSION), id="reference-on-no-field"),
             pytest.param("children", OwnedSet(via=bridge, accessors=("no_such_set",)), id="owned-set-accessor"),
-            pytest.param("nothing_here", Member(), id="plain-member-on-no-field"),
+            pytest.param("nothing_here", Carried(), id="member-on-no-field"),
+            pytest.param("seed_message", Member(), id="bare-member-on-a-field"),
+            pytest.param("nothing_here", Member(), id="bare-member-on-no-field"),
         ],
     )
     def test_E001_a_member_names_something_the_model_has(self, member_name, member):
@@ -54,8 +69,8 @@ class TestSpecChecks:
 
         assert ids(spec_cls) == ["versioning.E001"]
 
-    def test_a_plain_member_may_name_a_field_or_an_accessor(self):
-        spec_cls = declare(**complete_members(), seed_message=Member(), static_triggers=Member())
+    def test_a_member_may_name_a_field_or_an_accessor(self):
+        spec_cls = declare(**complete_members(), seed_message=Carried(), static_triggers=Carried())
 
         assert findings(spec_cls) == []
 
@@ -77,7 +92,7 @@ class TestSpecChecks:
         trigger = apps.get_model("events", "StaticTrigger")
         identity = frozenset(field.name for field in trigger._meta.concrete_fields) - {"action"}
 
-        spec_cls = declare(model="events.StaticTrigger", identity=identity)
+        spec_cls = declare(model="events.StaticTrigger", identity_fields=identity)
 
         assert [code for code, _ in findings(spec_cls)] == ["versioning.E002"]
 
@@ -88,8 +103,8 @@ class TestSpecChecks:
 
         spec_cls = declare(
             model="events.StaticTrigger",
-            identity=identity,
-            event_logs=Member(provides="logs"),
+            identity_fields=identity,
+            event_logs=Carried(provides="logs"),
             action=Reference(Strategy.PRIVATE_CLONE, reads=("logs",)),
         )
 
@@ -107,24 +122,33 @@ class TestSpecChecks:
     @pytest.mark.parametrize(
         "meta",
         [
-            pytest.param({"identity": IDENTITY | {"colour"}}, id="identity"),
-            pytest.param({"regenerated": {"colour": lambda: 1}}, id="regenerated"),
+            pytest.param({"identity_fields": IDENTITY | {"colour"}}, id="identity"),
+            pytest.param({"regenerated_fields": {"colour": lambda: 1}}, id="regenerated"),
         ],
     )
     def test_E004_identity_and_regenerated_name_real_fields(self, meta):
         assert ids(declare(**complete_members(), **meta)) == ["versioning.E004"]
 
+    def test_E004_a_regenerated_field_is_an_identity_field(self):
+        """`name` is a field of the model but content, not identity."""
+        spec_cls = declare(**complete_members(), regenerated_fields={"name": str})
+
+        assert ids(spec_cls) == ["versioning.E004"]
+        assert "not in Meta.identity_fields" in findings(spec_cls)[0][1]
+
     def test_E004_the_model_label_resolves(self):
         assert ids(declare(model="nowhere.Nothing")) == ["versioning.E004"]
 
     @pytest.mark.parametrize(
-        "spec_kwargs",
+        ("spec_kwargs", "expected"),
         [
-            pytest.param({"model": "nowhere.Nothing"}, id="unresolvable-model"),
-            pytest.param({"nothing_here": Reference(Strategy.PRIVATE_CLONE)}, id="reference-on-no-field"),
+            pytest.param({"model": "nowhere.Nothing"}, "versioning.E004", id="unresolvable-model"),
+            pytest.param(
+                {"nothing_here": Reference(Strategy.PRIVATE_CLONE)}, "versioning.E001", id="reference-on-no-field"
+            ),
         ],
     )
-    def test_a_private_clone_on_a_broken_declaration_does_not_abort_the_run(self, spec_kwargs):
+    def test_a_private_clone_on_a_broken_declaration_does_not_abort_the_run(self, spec_kwargs, expected):
         """The model check collects every finding; a declaration E001 or E004 already reported is skipped there."""
         members = {"action": Reference(Strategy.PRIVATE_CLONE)} if "model" in spec_kwargs else {}
         declare(**complete_members(), **members, **spec_kwargs)
@@ -132,8 +156,7 @@ class TestSpecChecks:
         reported = sorted(message.id for message in check_version_specs())
 
         # Under the isolated registry no spec clones `EventAction` privately, so E005 names it.
-        assert "versioning.E005" in reported
-        assert reported[0] in ("versioning.E001", "versioning.E004")
+        assert reported == [expected, "versioning.E005"]
 
 
 def test_the_bound_experiment_spec_is_clean():

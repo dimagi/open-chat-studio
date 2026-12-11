@@ -19,7 +19,7 @@ class EventActionVersionSpec(VersionSpec):
 
     class Meta:
         model = "events.EventAction"
-        identity = frozenset({"id", "created_at", "updated_at"})
+        identity_fields = frozenset({"id", "created_at", "updated_at"})
 
     pipeline = ParamReference(
         "pipeline_id", "pipelines.Pipeline", Strategy.REUSE_UNCHANGED, mirrored=False, id_type=int
@@ -42,7 +42,7 @@ class StaticTriggerVersionSpec(VersionSpec):
 
     class Meta:
         model = "events.StaticTrigger"
-        identity = TRIGGER_IDENTITY
+        identity_fields = TRIGGER_IDENTITY
 
     action = Reference(Strategy.PRIVATE_CLONE)
 
@@ -53,7 +53,7 @@ class TimeoutTriggerVersionSpec(VersionSpec):
 
     class Meta:
         model = "events.TimeoutTrigger"
-        identity = TRIGGER_IDENTITY
+        identity_fields = TRIGGER_IDENTITY
 
     action = Reference(Strategy.PRIVATE_CLONE)
 
@@ -63,7 +63,7 @@ class ScheduledTriggerVersionSpec(VersionSpec):
 
     class Meta:
         model = "events.ScheduledTrigger"
-        identity = TRIGGER_IDENTITY | {"fired_at"}
-        regenerated = {"fired_at": lambda: None}
+        identity_fields = TRIGGER_IDENTITY | {"fired_at"}
+        regenerated_fields = {"fired_at": lambda: None}
 
     action = Reference(Strategy.PRIVATE_CLONE)

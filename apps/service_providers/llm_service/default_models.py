@@ -86,13 +86,6 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("claude-opus-4-7", k(1000), parameters=ClaudeOpus47Parameters),
         Model("claude-opus-4-6", k(200), is_translation_default=True, parameters=ClaudeOpus46Parameters),
         Model("claude-sonnet-4-6", 1000000, is_default=True, parameters=ClaudeSonnet46Parameters),
-        Model(
-            "claude-sonnet-4-5-20250929",
-            k(200),
-            deprecated=True,
-            replacement="claude-sonnet-4-6",
-            parameters=AnthropicReasoningParameters,
-        ),
         Model("claude-haiku-4-5-20251001", k(200), parameters=AnthropicReasoningParameters),
         Model("claude-opus-4-5-20251101", k(200), parameters=AnthropicReasoningParameters),
     ],
@@ -226,6 +219,7 @@ DELETED_MODELS = [
     ("anthropic", "claude-3-5-haiku-latest", "claude-haiku-4-5-20251001"),
     ("anthropic", "claude-3-7-sonnet-20250219", "claude-sonnet-4-6"),
     ("anthropic", "claude-opus-4-20250514", "claude-opus-4-8"),
+    ("anthropic", "claude-sonnet-4-5-20250929", "claude-sonnet-4-6"),
     # OpenAI
     ("openai", "o1-preview"),
     ("openai", "o1-mini"),
@@ -513,6 +507,10 @@ def _get_or_create_custom_model(team_object, key, global_model, existing_custom_
 
 
 def _update_pipeline_node_param(node, param_name, param_value):
-    # Node rows own node params (ADR-0046); pipeline.data holds layout only.
-    node.params[param_name] = param_value
-    node.set_params(node.params)
+    """Update one pipeline node setting while preserving relation-backed resource selections."""
+    # Node rows own ordinary params and relation-backed resources (ADR-0046); pipeline.data holds layout only.
+    node = Node._base_manager.select_for_update().get(pk=node.pk)
+    params = Node.params_to_store(node.runtime_params())
+    params.update(node.resource_params())
+    params[param_name] = param_value
+    node.set_params(params)

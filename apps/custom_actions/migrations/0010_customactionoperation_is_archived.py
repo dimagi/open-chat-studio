@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('custom_actions', '0008_drop_operation_assistant_column'),
+        ('custom_actions', '0009_backfill_operation_schema_components'),
     ]
 
     operations = [
