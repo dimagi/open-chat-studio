@@ -907,15 +907,15 @@
     "rules": [
       {
         "service_kind": "llm_input",
-        "unit_price": "0.000075"
+        "unit_price": "0.00017"
       },
       {
         "service_kind": "llm_output",
-        "unit_price": "0.0003"
+        "unit_price": "0.00036"
       },
       {
         "service_kind": "llm_cached_input",
-        "unit_price": "0.0000375"
+        "unit_price": "0.00009"
       }
     ]
   },
