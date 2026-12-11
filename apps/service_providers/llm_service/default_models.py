@@ -43,11 +43,15 @@ def k(n: int) -> int:
 
 DEFAULT_LLM_PROVIDER_MODELS = {
     "azure": [
-        Model("o4-mini", 200000, parameters=OpenAIReasoningParameters),
-        Model("o3", 200000, parameters=OpenAIReasoningParameters),
-        Model("o3-mini", 200000, parameters=OpenAIReasoningParameters),
+        # Microsoft retires o3, o3-mini and o4-mini on 2026-11-19; replacements are the ones its
+        # retirement schedule names.
+        Model("o4-mini", 200000, deprecated=True, replacement="gpt-5.6-terra", parameters=OpenAIReasoningParameters),
+        Model("o3", 200000, deprecated=True, replacement="gpt-5.6-sol", parameters=OpenAIReasoningParameters),
+        Model("o3-mini", 200000, deprecated=True, replacement="gpt-5.6-terra", parameters=OpenAIReasoningParameters),
         # Token limits are the total context window Microsoft publishes for the deployment, not the
         # separate input-only figure it also lists.
+        Model("gpt-6.2-astra", 1050000, parameters=GPT6Parameters),
+        Model("gpt-6.2-sol", 1050000, parameters=GPT6Parameters),
         Model("gpt-6.1-terra", 1050000, parameters=GPT6SolParameters),
         Model("gpt-6.1-sol", 1050000, parameters=GPT6SolParameters),
         Model("gpt-6-astra", 1050000, parameters=GPT6Parameters),
@@ -82,13 +86,6 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("claude-opus-4-7", k(1000), parameters=ClaudeOpus47Parameters),
         Model("claude-opus-4-6", k(200), is_translation_default=True, parameters=ClaudeOpus46Parameters),
         Model("claude-sonnet-4-6", 1000000, is_default=True, parameters=ClaudeSonnet46Parameters),
-        Model(
-            "claude-sonnet-4-5-20250929",
-            k(200),
-            deprecated=True,
-            replacement="claude-sonnet-4-6",
-            parameters=AnthropicReasoningParameters,
-        ),
         Model("claude-haiku-4-5-20251001", k(200), parameters=AnthropicReasoningParameters),
         Model("claude-opus-4-5-20251101", k(200), parameters=AnthropicReasoningParameters),
     ],
@@ -111,6 +108,8 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("gpt-5.6-terra", 1050000, parameters=GPT52Parameters),
         Model("gpt-5.6-sol", 1050000, parameters=GPT52Parameters),
         Model("gpt-5.6-luna", 1050000, parameters=GPT52Parameters),
+        Model("gpt-6.2-astra", 1050000, parameters=GPT6Parameters),
+        Model("gpt-6.2-sol", 1050000, parameters=GPT6Parameters),
         Model("gpt-6.1-terra", 1050000, parameters=GPT6SolParameters),
         Model("gpt-6.1-sol", 1050000, parameters=GPT6SolParameters),
         Model("gpt-6-astra", 1050000, parameters=GPT6Parameters),
@@ -162,7 +161,6 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         # `reasoning`, which that endpoint rejects, so effort is not exposed. MiniMax defaults it to `max`.
         Model("MiniMax-M3.1-Flash", 1000000),
         # MiniMax retires the M2.7 and M2.5 families on 2026-11-18.
-        Model("MiniMax-M2.7", 204800, deprecated=True, replacement="MiniMax-M3"),
         Model("MiniMax-M2.5", 204800, deprecated=True, replacement="MiniMax-M3"),
         Model("MiniMax-M2", 200000),
     ],
@@ -170,6 +168,7 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("gemini-4-carbon", 1048576),
         Model("gemini-4-argon", 1048576),
         Model("gemini-4-hydrogen", 1048576),
+        Model("gemini-4-neon", 1048576),
         Model("gemini-3.8-flash", 1048576, is_default=True, is_translation_default=True),
         Model("gemini-3.7-flash", 1048576),
         Model("gemini-3.6-flash", 1048576),
@@ -184,9 +183,10 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("gemini-4-carbon", 1048576),
         Model("gemini-4-argon", 1048576),
         Model("gemini-4-hydrogen", 1048576),
+        Model("gemini-4-neon", 1048576),
         Model("gemini-3.8-flash", 1048576, is_translation_default=True),
         Model("gemini-3.7-flash", 1048576),
-        Model("gemini-3.6-flash", 1048576),
+        Model("gemini-3.6-flash", 1048576, deprecated=True, replacement="gemini-3.8-flash"),
         Model("gemini-3.5-flash", 1048576, is_default=True),
         Model("gemini-3.5-flash-lite", 1048576),
         Model("gemini-3.1-pro-preview", 1048576),
@@ -219,6 +219,7 @@ DELETED_MODELS = [
     ("anthropic", "claude-3-5-haiku-latest", "claude-haiku-4-5-20251001"),
     ("anthropic", "claude-3-7-sonnet-20250219", "claude-sonnet-4-6"),
     ("anthropic", "claude-opus-4-20250514", "claude-opus-4-8"),
+    ("anthropic", "claude-sonnet-4-5-20250929", "claude-sonnet-4-6"),
     # OpenAI
     ("openai", "o1-preview"),
     ("openai", "o1-mini"),
@@ -271,6 +272,8 @@ DELETED_MODELS = [
     ("perplexity", "llama-3.1-sonar-huge-128k-online"),
     ("perplexity", "llama-3.1-sonar-small-128k-chat", "sonar"),
     ("perplexity", "llama-3.1-sonar-large-128k-chat", "sonar-pro"),
+    # MiniMax
+    ("minimax", "MiniMax-M2.7", "MiniMax-M3"),
     # Google
     ("google", "gemini-1.5-flash"),
     ("google", "gemini-1.5-flash-8b"),
@@ -504,6 +507,10 @@ def _get_or_create_custom_model(team_object, key, global_model, existing_custom_
 
 
 def _update_pipeline_node_param(node, param_name, param_value):
-    # Node rows own node params (ADR-0046); pipeline.data holds layout only.
-    node.params[param_name] = param_value
-    node.set_params(node.params)
+    """Update one pipeline node setting while preserving relation-backed resource selections."""
+    # Node rows own ordinary params and relation-backed resources (ADR-0046); pipeline.data holds layout only.
+    node = Node._base_manager.select_for_update().get(pk=node.pk)
+    params = Node.params_to_store(node.runtime_params())
+    params.update(node.resource_params())
+    params[param_name] = param_value
+    node.set_params(params)

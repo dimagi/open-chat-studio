@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, Mock, patch
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from waffle.testutils import override_flag
 
 from apps.chat.models import ChatMessage, ChatMessageType, ModerationStatus
 from apps.experiments import export as export_mod
@@ -17,7 +16,7 @@ from apps.experiments.export import (
     UTF8_BOM,
     _build_message_queryset,
     _SessionCache,
-    count_export_messages,
+    export_column_keys_for_user,
     export_rows_to_csv_stream,
     generate_export_rows,
     resolve_export_columns,
@@ -303,20 +302,18 @@ def test_trace_id_resolved_per_message_trace_info():
 
     experiment = Mock(public_id="exp123", name="Test Experiment")
 
-    # Build a chainable mock queryset that supports the keyset-pagination pattern:
-    # ChatMessage.objects.filter(...).select_related(...).prefetch_related(...).order_by("pk")
-    # then base_qs.filter(pk__gt=last_pk)[:CHUNK_SIZE] → messages
+    # One chunk of mock messages, loaded through the chained message queryset.
     mock_messages_qs = MagicMock()
     mock_messages_qs.select_related.return_value = mock_messages_qs
     mock_messages_qs.prefetch_related.return_value = mock_messages_qs
     mock_messages_qs.order_by.return_value = mock_messages_qs
-    mock_messages_qs.filter.return_value.__getitem__ = Mock(return_value=messages)
+    mock_messages_qs.filter.return_value = messages
 
     with (
-        patch("apps.experiments.export.ChatMessage.objects.filter", return_value=mock_messages_qs),
-        patch("apps.experiments.export.flag_is_active_for_team", return_value=True),
+        patch("apps.experiments.export.ChatMessage.objects", mock_messages_qs),
+        patch("apps.experiments.export._message_id_chunks", return_value=[[1, 2, 3, 4]]),
     ):
-        csv_text = _export_csv_text(experiment, Mock())
+        csv_text = _export_csv_text(experiment, MagicMock())
         rows = list(csv.reader(io.StringIO(csv_text), delimiter=","))
 
     header = rows[0]
@@ -392,12 +389,6 @@ def _make_session_with_messages(count: int):
 
 
 @pytest.mark.django_db()
-def test_count_export_messages():
-    session = _make_session_with_messages(3)
-    assert count_export_messages(session.experiment.sessions.all()) == 3
-
-
-@pytest.mark.django_db()
 def test_generate_export_rows_reports_progress_every_interval():
     """progress_callback fires every PROGRESS_UPDATE_INTERVAL messages, plus a final total."""
     session = _make_session_with_messages(5)
@@ -408,12 +399,12 @@ def test_generate_export_rows_reports_progress_every_interval():
             generate_export_rows(
                 session.experiment,
                 session.experiment.sessions.all(),
-                progress_callback=calls.append,
+                progress_callback=lambda current, total: calls.append((current, total)),
             )
         )
 
     # Fires at 2 and 4 (every interval), then a final flush at 5 (partial interval).
-    assert calls == [2, 4, 5]
+    assert calls == [(2, 5), (4, 5), (5, 5)]
 
 
 @pytest.mark.django_db()
@@ -427,7 +418,7 @@ def test_generate_export_rows_progress_interval_independent_of_chunk_size():
             generate_export_rows(
                 session.experiment,
                 session.experiment.sessions.all(),
-                progress_callback=calls.append,
+                progress_callback=lambda current, total: calls.append(current),
             )
         )
 
@@ -551,6 +542,7 @@ FULL_EXPORT_HEADER = [
     "Participant Name",
     "Participant Identifier",
     "Participant Public ID",
+    "Participant Remote ID",
     "Message Tags",
     "Message Comments",
     "Trace ID",
@@ -579,12 +571,19 @@ def test_export_columns_registry_matches_full_header():
             id="registry_order_not_selection_order",
         ),
         pytest.param(
+            ["participant_remote_id"],
+            ["Message ID", "Message Type", "Participant Remote ID"],
+            id="participant_remote_id",
+        ),
+        pytest.param(
             ["bogus", "message_date"], ["Message ID", "Message Date", "Message Type"], id="unknown_keys_ignored"
         ),
     ],
 )
 def test_generate_export_rows_selected_columns(columns, expected_header):
-    session = ExperimentSessionFactory.create(participant__identifier="alice", state={"step": 1})
+    session = ExperimentSessionFactory.create(
+        participant__identifier="alice", participant__remote_id="remote-alice", state={"step": 1}
+    )
     message = ChatMessage.objects.create(chat=session.chat, content="hello", message_type=ChatMessageType.HUMAN)
 
     header, row = list(generate_export_rows(session.experiment, session.experiment.sessions.all(), columns=columns))
@@ -597,6 +596,7 @@ def test_generate_export_rows_selected_columns(columns, expected_header):
         "Message Type": ChatMessageType.HUMAN,
         "Session State": json.dumps({"step": 1}),
         "Participant Identifier": "alice",
+        "Participant Remote ID": "remote-alice",
     }
     for label, expected in expected_values.items():
         if label in values:
@@ -631,7 +631,7 @@ def test_unselected_columns_are_not_computed():
     ],
 )
 def test_message_queryset_prefetches_only_selected_columns(columns, expected_prefetches):
-    queryset = _build_message_queryset(ExperimentSession.objects.none(), columns=resolve_export_columns(columns))
+    queryset = _build_message_queryset(columns=resolve_export_columns(columns))
     assert set(queryset._prefetch_related_lookups) == expected_prefetches
 
 
@@ -667,10 +667,9 @@ def _session_with_one_message():
 
 def _export_value(session, label):
     """The exported cell under `label` for the session's single row."""
-    with override_flag("flag_human_annotations", active=True):
-        header, row = list(
-            generate_export_rows(session.experiment, session.experiment.sessions.all(), columns=["annotation_queues"])
-        )
+    header, row = list(
+        generate_export_rows(session.experiment, session.experiment.sessions.all(), columns=["annotation_queues"])
+    )
     return dict(zip(header, row, strict=True))[label]
 
 
@@ -727,25 +726,60 @@ def test_annotation_queues_column_does_not_query_per_session():
                 queue=AnnotationQueueFactory.create(team=experiment.team), team=experiment.team, session=session
             )
         sessions = ExperimentSession.objects.filter(experiment=experiment)
-        with override_flag("flag_human_annotations", active=True), CaptureQueriesContext(connection) as queries:
+        with CaptureQueriesContext(connection) as queries:
             list(generate_export_rows(experiment, sessions, columns=["annotation_queues"]))
         return len(queries)
 
     assert export_queries(1) == export_queries(3)
 
 
+@pytest.mark.parametrize(
+    ("can_view_queues", "keys", "expected_has_queues"),
+    [
+        pytest.param(True, None, True, id="all-columns-with-permission"),
+        pytest.param(False, None, False, id="all-columns-without-permission"),
+        pytest.param(True, ["message_id", "annotation_queues"], True, id="selected-with-permission"),
+        pytest.param(False, ["message_id", "annotation_queues"], False, id="selected-without-permission"),
+    ],
+)
+def test_export_column_keys_for_user_drops_annotation_queues_without_permission(
+    can_view_queues, keys, expected_has_queues
+):
+    user = Mock(has_perm=Mock(return_value=can_view_queues))
+
+    allowed = export_column_keys_for_user(user, keys)
+
+    assert ("annotation_queues" in allowed) is expected_has_queues
+    assert "message_id" in allowed
+    user.has_perm.assert_any_call("human_annotations.view_annotationqueue")
+
+
+def test_export_column_keys_for_user_keeps_only_selected_keys():
+    user = Mock(has_perm=Mock(return_value=True))
+
+    assert export_column_keys_for_user(user, ["message_content", "message_id"]) == ["message_id", "message_content"]
+
+
 @pytest.mark.django_db()
-def test_annotation_queues_column_is_empty_when_the_flag_is_off():
-    """Queue items created before the flag was turned off do not reach the export."""
+@pytest.mark.parametrize(
+    "can_view_queues", [pytest.param(True, id="can-view-queues"), pytest.param(False, id="cannot-view-queues")]
+)
+def test_export_for_a_user_includes_annotation_queues_only_with_permission(can_view_queues):
     session = _session_with_one_message()
     team = session.team
     AnnotationItemFactory.create(
         queue=AnnotationQueueFactory.create(team=team, name="Tone"), team=team, session=session
     )
+    user = Mock(has_perm=Mock(return_value=can_view_queues))
 
-    with override_flag("flag_human_annotations", active=False):
-        header, row = list(
-            generate_export_rows(session.experiment, session.experiment.sessions.all(), columns=["annotation_queues"])
+    header, row = list(
+        generate_export_rows(
+            session.experiment, session.experiment.sessions.all(), columns=export_column_keys_for_user(user)
         )
+    )
 
-    assert dict(zip(header, row, strict=True))["Annotation Queues"] == ""
+    exported = dict(zip(header, row, strict=True))
+    if can_view_queues:
+        assert exported["Annotation Queues"] == "Tone (Pending)"
+    else:
+        assert "Annotation Queues" not in exported

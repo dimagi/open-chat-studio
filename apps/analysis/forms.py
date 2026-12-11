@@ -38,7 +38,7 @@ class TranscriptAnalysisForm(forms.ModelForm):
         referer = self.request.headers.get("referer") or ""
         parsed_url = urlparse(referer)
         query_params = QueryDict(parsed_url.query)
-        sessions = get_filtered_sessions(self.experiment, query_params, timezone)
+        sessions = get_filtered_sessions(self.experiment, query_params, timezone, user=self.request.user)
         session_ids = sessions.values_list("id", flat=True)[: settings.ANALYTICS_MAX_SESSIONS]
 
         self.fields["sessions"] = SessionChoiceField(

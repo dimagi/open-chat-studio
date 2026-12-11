@@ -28,38 +28,38 @@ repos:
       - id: djade
         args: [--target-version, "5.1"]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.2
+    rev: v0.17.6
     hooks:
       - id: ruff
         args: [ --fix, --show-fixes ]
       - id: ruff-format
   - repo: https://github.com/djlint/djLint
-    rev: v1.47.0
+    rev: v1.54.0
     hooks:
 #      - id: djlint-reformat-django enable once format changes have been applied
       - id: djlint-django
   - repo: https://github.com/pre-commit/mirrors-eslint
-    rev: 'v10.11.0'
+    rev: 'v10.15.0'
     hooks:
       - id: eslint
         # Pinned to the versions pnpm-lock.yaml resolves. Dependabot bumps package.json only;
         # sync-eslint-pins.yml (or `python scripts/check_eslint_versions.py --fix`) updates these.
         additional_dependencies:
-          - eslint@10.11.0
+          - eslint@10.15.0
           - '@eslint/js@10.0.1'
-          - typescript-eslint@8.70.1
+          - typescript-eslint@8.74.0
         files: ^assets/javascript/.*\.[jt]sx?$  # *.js, *.jsx, *.ts and *.tsx
         types: [ file ]
         args: [ --fix ]
   - repo: https://github.com/rbubley/mirrors-prettier
-    rev: 'v3.9.10'
+    rev: 'v3.10.1'
     hooks:
       - id: prettier
         files: ^components/chat_widget/src/.*\.(ts|tsx|css)$
         types: [ file ]
   - repo: https://github.com/allganize/ty-pre-commit
     # Ty version. Keep in sync with the `ty` entry in pyproject.toml's [dependency-groups.dev].
-    rev: v0.0.92
+    rev: v0.0.109
     hooks:
       # Run the type checker.
       - id: ty-check
@@ -70,7 +70,7 @@ repos:
     hooks:
       - id: actionlint
   - repo: https://github.com/igorshubovych/markdownlint-cli
-    rev: v0.50.0
+    rev: v0.50.1
     hooks:
       - id: markdownlint
         args: [--config, .markdownlint.yaml]

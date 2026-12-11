@@ -53,7 +53,7 @@ class PipelineHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, TemplateV
     permission_required = "pipelines.view_pipeline"
     template_name = "generic/object_home.html"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         return {
             "active_tab": "pipelines",
             "title": "Event Pipelines",
@@ -70,7 +70,7 @@ class PipelineHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, TemplateV
         }
 
 
-class PipelineTableView(PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class PipelineTableView(PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """Displays a table of event pipelines for the current team."""
 
     permission_required = "pipelines.view_pipeline"
