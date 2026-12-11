@@ -71,7 +71,7 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
 
 
 def check_versioned_models() -> list[checks.CheckMessage]:
-    """W001: a versioned model without the family columns, unless a spec clones it privately."""
+    """E005: a versioned model without the family columns, unless a spec clones it privately."""
     privately_cloned = {
         _referenced_label(spec_cls.Meta.model, member.name)
         for spec_cls in VersionSpec.registry.values()
@@ -86,11 +86,11 @@ def check_versioned_models() -> list[checks.CheckMessage]:
         missing = [column for column in FAMILY_COLUMNS if column not in present]
         if missing:
             messages.append(
-                checks.Warning(
+                checks.Error(
                     f"{model._meta.label} mixes in VersionsMixin without {', '.join(missing)}, which the "
-                    "inherited archive and family helpers read",
+                    "inherited archive and family helpers read; declare it a private clone of its owner or add them",
                     obj=model,
-                    id="versioning.W001",
+                    id="versioning.E005",
                 )
             )
     return messages

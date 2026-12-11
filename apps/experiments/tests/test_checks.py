@@ -131,7 +131,8 @@ class TestSpecChecks:
 
         reported = sorted(message.id for message in check_version_specs())
 
-        assert "versioning.W001" in reported
+        # Under the isolated registry no spec clones `EventAction` privately, so E005 names it.
+        assert "versioning.E005" in reported
         assert reported[0] in ("versioning.E001", "versioning.E004")
 
 
@@ -139,14 +140,11 @@ def test_the_bound_experiment_spec_is_clean():
     assert findings(ExperimentVersionSpec) == []
 
 
-def test_the_project_reports_only_the_known_anomalies():
-    """Two versioned models lack the family columns; nothing else is reported, so any new finding fails here."""
+def test_the_project_reports_nothing():
+    """Every versioned model is declared or privately cloned, so any new finding fails here."""
     messages = run_checks(tags=[Tags.models])
 
     reported = sorted(
         (message.id, message.obj._meta.label) for message in messages if message.id.startswith("versioning.")
     )
-    assert reported == [
-        ("versioning.W001", "custom_actions.CustomActionOperation"),
-        ("versioning.W001", "events.EventAction"),
-    ]
+    assert reported == []
