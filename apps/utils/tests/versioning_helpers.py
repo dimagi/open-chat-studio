@@ -10,7 +10,7 @@ def travelling_fields(instance) -> list[Field]:
 
     A model without a spec yet falls back to the fields it excludes from version comparison."""
     spec = VersionSpec.for_model(type(instance))
-    identity = spec.identity if spec else {*instance.get_fields_to_exclude(), "is_archived"}
+    identity = spec.identity_fields if spec else {*instance.get_fields_to_exclude(), "is_archived"}
     return [field for field in instance._meta.concrete_fields if field.name not in identity]
 
 

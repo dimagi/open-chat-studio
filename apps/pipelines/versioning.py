@@ -17,6 +17,8 @@ from apps.experiments.versioning import (
 )
 from apps.pipelines.flow import FlowWithoutNodes
 from apps.pipelines.helper import duplicate_pipeline_with_new_ids
+from apps.pipelines.resource_references import split_resource_params
+from apps.utils.fields import as_int
 
 
 class FlowIds(Member):
@@ -70,7 +72,7 @@ class PipelineVersionSpec(VersionSpec):
 
     class Meta:
         model = "pipelines.Pipeline"
-        identity = frozenset(
+        identity_fields = frozenset(
             {
                 "id",
                 "team",
@@ -92,11 +94,15 @@ class PipelineVersionSpec(VersionSpec):
 
 class NodeVersionSpec(VersionSpec):
     """How a node travels: its params as they are, but for the records they name, under the pipeline
-    being made; `Node.archive` and `Node.unarchive` read the same param references."""
+    being made; `Node.archive` and `Node.unarchive` read the same param references.
+
+    The relation columns are the record of what a node references and `params` holds only a mirror of
+    them, so the clone's params are overlaid with the ids the working node's relations hold before the
+    members run, and `_settle_resources` moves the travelled ids back onto the relations after."""
 
     class Meta:
         model = "pipelines.Node"
-        identity = frozenset(
+        identity_fields = frozenset(
             {"id", "created_at", "updated_at", "working_version", "is_archived", "archived_with_pipeline", "pipeline"}
         )
 
@@ -127,21 +133,32 @@ class NodeVersionSpec(VersionSpec):
     custom_action_operations = OwnedSet(via=carry_custom_action_operations)
 
     def members_for(self, row) -> tuple[Member, ...]:
-        """A node's param references are only the ones its type declares: an id a removed or changed type
-        left in `params` travels verbatim, as it did before the spec."""
+        """A node's param references are only the ones its type declares: a record a removed or changed type
+        left on the node travels verbatim, as it did before the spec."""
         declared = row.node_type.versioned_param_specs
         return tuple(m for m in self.members if not isinstance(m, ParamReference) or m in declared)
 
     def on_clone(self, working, clone, *, pipeline=None, new_flow_id: str | None = None, **options) -> None:
         if pipeline is not None:
             clone.pipeline = pipeline
+        clone.params = {**clone.params, **working.resource_params()}
         if new_flow_id:
             if not clone.node_type.is_server_managed and clone.name == clone.flow_id:
                 clone.params["name"] = new_flow_id
             clone.flow_id = new_flow_id
 
     def on_publish(self, working, version, **options) -> None:
-        version._sync_resource_fk_fields()
+        self._settle_resources(working, version)
 
     def on_copy(self, working, copy, **options) -> None:
-        copy._sync_resource_fk_fields()
+        self._settle_resources(working, copy)
+
+    @staticmethod
+    def _settle_resources(working, clone) -> None:
+        """Move the resource ids the members left in the clone's params onto its relation columns, give it
+        the working node's collection indexes, and write the mirror the previous release reads."""
+        clone.params, resource_params = split_resource_params(clone.params, clone.resource_param_names())
+        for field_name in clone.resource_fk_fields():
+            setattr(clone, f"{field_name}_id", as_int(resource_params.get(f"{field_name}_id")))
+        clone.collection_indexes.set(working.collection_indexes.all())
+        clone._mirror_resource_params_for_legacy_runtime()

@@ -76,14 +76,15 @@ def test_in_use_guard_param_key_matches_the_spec(member):
 
 @pytest.mark.django_db()
 def test_a_param_a_node_type_does_not_declare_travels_verbatim():
-    """A removed or changed type can leave a versioned id in params; it is neither pinned nor archived."""
+    """A removed or changed type can leave a versioned record on a node; it is neither pinned nor archived."""
     source_material = SourceMaterialFactory.create()
     node = NodeFactory.create(type="RenderTemplate", params={"source_material_id": str(source_material.id)})
     llm_node = NodeFactory.create(type="LLMResponseWithPrompt", pipeline=node.pipeline)
 
     version = NodeVersionSpec().publish(node, pipeline=node.pipeline)
 
-    assert version.params["source_material_id"] == str(source_material.id)
+    assert version.source_material_id == source_material.id
+    assert "source_material_id" not in version.params
     assert not source_material.versions.exists()
     spec = NodeVersionSpec()
     assert [m.key for m in spec.members_for(node) if isinstance(m, ParamReference)] == []

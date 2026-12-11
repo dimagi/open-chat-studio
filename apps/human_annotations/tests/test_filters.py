@@ -1,3 +1,5 @@
+from unittest.mock import Mock
+
 import pytest
 from django.http import QueryDict
 from django.utils import timezone
@@ -40,5 +42,6 @@ def test_annotation_session_filter_message_date_no_duplicates():
 def test_annotation_session_filter_offers_the_annotation_queue_filter():
     """The queue's own add-sessions picker gets the Annotation Queue filter too."""
     team = TeamFactory.create()
+    user = Mock(has_perm=Mock(return_value=True))
 
-    assert "annotation_queue" in AnnotationSessionFilter.columns(team)
+    assert "annotation_queue" in AnnotationSessionFilter.columns(team, user=user)

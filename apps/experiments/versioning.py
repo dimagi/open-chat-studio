@@ -20,6 +20,7 @@ from django.db.models import (
     When,
 )
 
+from apps.utils.fields import as_int
 from apps.utils.models import VersioningMixin
 
 versioning_logger = logging.getLogger("ocs.versioning")
@@ -408,6 +409,14 @@ class Member:
 
     def check(self, model) -> list[tuple[str, str]]:
         """`(check id, message)` for each way this member fails to name something `model` has."""
+        unimplemented = [
+            operation
+            for operation in ("publish", "copy", "revert")
+            if getattr(type(self), operation) is getattr(Member, operation)
+        ]
+        if unimplemented:
+            kind = type(self).__name__
+            return [("E001", f"{self.name} is a {kind} that does not implement {', '.join(unimplemented)}")]
         forward, accessors = model_names(model)
         if self.name not in forward and self.name not in accessors:
             return [("E001", f"{self.name} is not a field or related accessor of {model._meta.label}")]
@@ -650,13 +659,27 @@ class ParamReference(Member):
         value = params.get(self.key)
         return (list(value) if self.many else [value]) if value else []
 
-    def resolve_for_display(self, value):
-        """The model instance(s) `value` names, for version-detail display."""
+    def resolve_for_display(self, row, value):
+        """The model instance(s) `value` names, for version-detail display: read from `row`'s `fk_field`,
+        which a caller can eager-load, and looked up by id only where the column does not hold `value`."""
         if not value:
             return value
         if self.many:
-            return list(self.model.objects.filter(id__in=value))
+            raw_ids = value if isinstance(value, list | tuple | set) else [value]
+            ids = {parsed for parsed in map(as_int, raw_ids) if parsed is not None}
+            related = [instance for instance in getattr(row, self.fk_field).all() if not instance.is_archived]
+            if {instance.id for instance in related} == ids:
+                return sorted(related, key=lambda instance: instance.id)
+            return list(self.model.objects.filter(id__in=value).order_by("id"))
+        if getattr(row, f"{self.fk_field}_id", None) == as_int(value):
+            # The forward accessor reads through the base manager, which does not hide archived rows.
+            instance = getattr(row, self.fk_field)
+            return None if getattr(instance, "is_archived", False) else instance
         return self.model.objects.filter(id=value).first()
+
+    def related_names_to_prefetch(self) -> tuple[list[str], list[str]]:
+        """`(select_related, prefetch_related)` lookups that eager-load `fk_field`."""
+        return ([], [self.fk_field]) if self.many else ([self.fk_field], [])
 
     def check(self, model) -> list[tuple[str, str]]:
         forward = model_names(model)[0]
@@ -694,10 +717,10 @@ class ParamReference(Member):
 class VersionSpec:
     """Declares how a `VersionsMixin` model travels between its working row and its versions.
 
-    `Meta.model` is an `"app_label.Model"` label, resolved lazily. `Meta.identity` names the fields
+    `Meta.model` is an `"app_label.Model"` label, resolved lazily. `Meta.identity_fields` names the fields
     that never travel: the row's own identity, the family columns and lifecycle state. Every other
     concrete field is a row field that travels by being cloned, unless a member declares it.
-    `Meta.regenerated` maps an identity field to a factory for the clone's fresh value, applied
+    `Meta.regenerated_fields` maps an identity field to a factory for the clone's fresh value, applied
     before its first save. Members run in class-body order; the hooks run after them."""
 
     registry: ClassVar[dict[str, type["VersionSpec"]]] = {}
@@ -705,8 +728,8 @@ class VersionSpec:
 
     class Meta:
         model: str
-        identity: frozenset[str] = frozenset()
-        regenerated: dict[str, Callable[[], Any]] = {}
+        identity_fields: frozenset[str] = frozenset()
+        regenerated_fields: dict[str, Callable[[], Any]] = {}
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -728,12 +751,12 @@ class VersionSpec:
         return apps.get_model(self.Meta.model)
 
     @property
-    def identity(self) -> frozenset[str]:
-        return frozenset(getattr(self.Meta, "identity", frozenset()))
+    def identity_fields(self) -> frozenset[str]:
+        return frozenset(getattr(self.Meta, "identity_fields", frozenset()))
 
     @property
-    def regenerated(self) -> dict[str, Callable[[], Any]]:
-        return dict(getattr(self.Meta, "regenerated", {}))
+    def regenerated_fields(self) -> dict[str, Callable[[], Any]]:
+        return dict(getattr(self.Meta, "regenerated_fields", {}))
 
     @property
     def row_fields(self) -> list[Field]:
@@ -742,7 +765,7 @@ class VersionSpec:
         return [
             field
             for field in self.model._meta.concrete_fields
-            if field.name not in self.identity and field.name not in declared
+            if field.name not in self.identity_fields and field.name not in declared
         ]
 
     @property
@@ -847,7 +870,7 @@ class VersionSpec:
         return clone
 
     def _regenerate(self, clone) -> None:
-        for field_name, make in self.regenerated.items():
+        for field_name, make in self.regenerated_fields.items():
             setattr(clone, field_name, make())
 
 

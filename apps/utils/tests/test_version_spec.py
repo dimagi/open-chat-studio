@@ -38,12 +38,12 @@ def models():
 
 def bind_widget(**members):
     """Declare a widget spec with `members`, binding it for the rest of the test."""
-    meta = type("Meta", (), {"model": WIDGET, "identity": WIDGET_IDENTITY, "regenerated": {"token": uuid.uuid4}})
-    return type("WidgetSpec", (VersionSpec,), {"Meta": meta, **members})
+    meta = {"model": WIDGET, "identity_fields": WIDGET_IDENTITY, "regenerated_fields": {"token": uuid.uuid4}}
+    return type("WidgetSpec", (VersionSpec,), {"Meta": type("Meta", (), meta), **members})
 
 
 def bind_part():
-    meta = type("Meta", (), {"model": PART, "identity": PART_IDENTITY})
+    meta = type("Meta", (), {"model": PART, "identity_fields": PART_IDENTITY})
     return type("PartSpec", (VersionSpec,), {"Meta": meta})
 
 
@@ -78,7 +78,7 @@ class TestDeclaration:
 
     def test_a_spec_names_the_model_it_binds(self):
         with pytest.raises(VersionSpecError, match=r"Meta\.model must name the model"):
-            type("Unbound", (VersionSpec,), {"Meta": type("Meta", (), {"identity": frozenset()})})
+            type("Unbound", (VersionSpec,), {"Meta": type("Meta", (), {"identity_fields": frozenset()})})
 
     def test_for_model_finds_the_bound_spec_or_nothing(self, models):
         widget_model, part_model = models
@@ -212,8 +212,8 @@ class TestPublish:
         class Hooked(VersionSpec):
             class Meta:
                 model = WIDGET
-                identity = WIDGET_IDENTITY
-                regenerated = {"token": uuid.uuid4}
+                identity_fields = WIDGET_IDENTITY
+                regenerated_fields = {"token": uuid.uuid4}
 
             part = Reference(Strategy.NEW_VERSION, provides="part")
             live_part = Reference(Strategy.LIVE_REFERENCE)
@@ -236,8 +236,8 @@ class TestPublish:
         class Failing(VersionSpec):
             class Meta:
                 model = WIDGET
-                identity = WIDGET_IDENTITY
-                regenerated = {"token": uuid.uuid4}
+                identity_fields = WIDGET_IDENTITY
+                regenerated_fields = {"token": uuid.uuid4}
 
             part = Reference(Strategy.NEW_VERSION)
             live_part = Reference(Strategy.LIVE_REFERENCE)
@@ -746,8 +746,8 @@ class TestHooks:
         class Observed(VersionSpec):
             class Meta:
                 model = WIDGET
-                identity = WIDGET_IDENTITY
-                regenerated = {"token": uuid.uuid4}
+                identity_fields = WIDGET_IDENTITY
+                regenerated_fields = {"token": uuid.uuid4}
 
             part = Reference(Strategy.NEW_VERSION)
             live_part = Reference(Strategy.LIVE_REFERENCE)

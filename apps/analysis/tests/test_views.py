@@ -1,6 +1,5 @@
 import pytest
 from django.urls import reverse
-from waffle.testutils import override_flag
 
 from apps.analysis.models import TranscriptAnalysis
 from apps.utils.factories.experiment import ExperimentFactory, ExperimentSessionFactory
@@ -44,9 +43,8 @@ def test_analysis_detail_does_not_show_the_annotation_queues_column(client, team
     analysis.sessions.add(session)
     client.force_login(user)
 
-    with override_flag("flag_human_annotations", active=True):
-        url = reverse("analysis:detail", args=[team_with_users.slug, analysis.id])
-        html = client.get(url, HTTP_HX_REQUEST="true").content.decode()
+    url = reverse("analysis:detail", args=[team_with_users.slug, analysis.id])
+    html = client.get(url, HTTP_HX_REQUEST="true").content.decode()
 
     assert "Annotation Queues" not in html
     assert "Safety QA" not in html

@@ -720,7 +720,7 @@ class VoiceProvider(BaseTeamModel, ProviderMixin):
             voice.delete()
 
     @transaction.atomic()
-    def delete(self):  # ty: ignore[invalid-method-override]
+    def delete(self):  # ty: ignore[incompatible-method-override]
         # Clean up local files for providers that have them
         if self.type == VoiceProviderType.openai_voice_engine:
             for f in self.get_files():
@@ -873,15 +873,18 @@ class AuthProviderType(models.TextChoices):
         raise Exception(f"No config form configured for {self}")
 
     def get_auth_service(self, config: dict) -> auth_service.AuthService:
-        match self:
-            case AuthProviderType.basic:
-                return auth_service.BasicAuthService(**config)
-            case AuthProviderType.api_key:
-                return auth_service.ApiKeyAuthService(**config)
-            case AuthProviderType.bearer:
-                return auth_service.BearerTokenAuthService(**config)
-            case AuthProviderType.commcare:
-                return auth_service.CommCareAuthService(**config)
+        try:
+            match self:
+                case AuthProviderType.basic:
+                    return auth_service.BasicAuthService(**config)
+                case AuthProviderType.api_key:
+                    return auth_service.ApiKeyAuthService(**config)
+                case AuthProviderType.bearer:
+                    return auth_service.BearerTokenAuthService(**config)
+                case AuthProviderType.commcare:
+                    return auth_service.CommCareAuthService(**config)
+        except ValidationError as e:
+            raise ServiceProviderConfigError(self, str(e)) from e
         raise Exception(f"No auth service configured for {self}")
 
 

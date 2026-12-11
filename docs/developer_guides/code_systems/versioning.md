@@ -60,23 +60,24 @@ operations are generated from it. To version a model:
     class WidgetVersionSpec(VersionSpec):
         class Meta:
             model = "widgets.Widget"
-            identity = frozenset(
+            identity_fields = frozenset(
                 {"id", "team", "created_at", "updated_at", "working_version", "version_number", "is_archived", "public_id"}
             )
-            regenerated = {"public_id": uuid4}
+            regenerated_fields = {"public_id": uuid4}
 
         template = Reference(Strategy.NEW_VERSION, owned=True, provides="template")
         collection = Reference(Strategy.LIVE_REFERENCE)
     ```
 
-    - `Meta.identity` names the fields that never travel: the row's own identity, the family
+    - `Meta.identity_fields` names the fields that never travel: the row's own identity, the family
       columns and lifecycle state. Every other concrete field is a row field and travels by being
-      cloned, so a new field is versioned content unless you add it to `identity`. Cloning still
-      copies an identity column onto the snapshot (`team` above stays the working row's); `identity`
-      keeps the generic revert from writing it, and only `regenerated`, the framework (the family
-      columns, the version number) or a hook replaces the cloned value.
-    - `Meta.regenerated` gives an identity field a fresh value on the clone before its first save,
-      which is how a `unique=True` column such as `public_id` survives cloning.
+      cloned, so a new field is versioned content unless you add it to `identity_fields`. Cloning
+      still copies an identity column onto the snapshot (`team` above stays the working row's);
+      `identity_fields` keeps the generic revert from writing it, and only `regenerated_fields`, the
+      framework (the family columns, the version number) or a hook replaces the cloned value.
+    - `Meta.regenerated_fields` gives an identity field a fresh value on the clone before its first
+      save, which is how a `unique=True` column such as `public_id` survives cloning. Every name in
+      it has to be in `identity_fields` too.
     - A `Reference` member declares how a foreign key to another versioned model travels on publish
       (its `Strategy`), whether the target is `owned` (so a copy copies it and a revert resets it in
       place), and what it `provides` to members declared after it. An `OwnedSet` member carries rows
@@ -96,9 +97,11 @@ operations are generated from it. To version a model:
       the params the row's type declares.
 
 4. Run `manage.py check`. The `versioning.*` system checks (`apps/experiments/checks.py`) reject a
-   member that names nothing on the model, a foreign key to a versioned model that no member
-   declares, a `reads` that nothing provides, and identity names that are not fields. A versioned
-   model that lacks the family columns is reported too.
+   member that names nothing on the model or is a bare `Member`, a foreign key or one-to-one field
+   to a versioned model that no member declares, a `reads` that nothing provides, identity names
+   that are not fields, and a regenerated field outside the identity fields. A versioned model
+   that lacks the family columns is reported as a warning (`W001`), apart from the two models
+   listed in `KNOWN_WITHOUT_FAMILY_COLUMNS`.
 
 5. Implement `version_details`: see the [VersionDetails section](#the-versiondetails-class).
 

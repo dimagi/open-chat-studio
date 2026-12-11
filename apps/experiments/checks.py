@@ -7,6 +7,8 @@ from django.core.exceptions import FieldDoesNotExist
 from .versioning import Reference, Strategy, VersionsMixin, VersionSpec
 
 FAMILY_COLUMNS = ("working_version", "is_archived")
+# Models that predate the check; each leaves this set when it gets the columns or a spec clones it privately.
+KNOWN_WITHOUT_FAMILY_COLUMNS = frozenset({"custom_actions.customactionoperation", "events.eventaction"})
 
 
 @checks.register(checks.Tags.models)
@@ -29,13 +31,22 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
     forward = {field.name for field in model._meta.get_fields() if not (field.is_relation and field.auto_created)}
     messages: list[checks.CheckMessage] = []
 
-    identity = frozenset(getattr(spec_cls.Meta, "identity", ()))
-    regenerated = dict(getattr(spec_cls.Meta, "regenerated", {}))
-    for attribute, names in (("identity", identity), ("regenerated", regenerated.keys())):
+    identity = frozenset(getattr(spec_cls.Meta, "identity_fields", ()))
+    regenerated = dict(getattr(spec_cls.Meta, "regenerated_fields", {}))
+    for attribute, names in (("identity_fields", identity), ("regenerated_fields", regenerated.keys())):
         messages.extend(
             _error(spec_cls, f"Meta.{attribute} names {name!r}, which is not a field of {label}", "E004")
             for name in sorted(names - forward)
         )
+    messages.extend(
+        _error(
+            spec_cls,
+            f"Meta.regenerated_fields names {name!r}, which is not in Meta.identity_fields, so it would be "
+            "regenerated on every snapshot and copied back by a revert",
+            "E004",
+        )
+        for name in sorted((regenerated.keys() & forward) - identity)
+    )
 
     for member in spec_cls.members:
         messages.extend(_error(spec_cls, message, code) for code, message in member.check(model))
@@ -79,7 +90,8 @@ def check_versioned_models() -> list[checks.CheckMessage]:
     }
     messages: list[checks.CheckMessage] = []
     for model in apps.get_models():
-        if not issubclass(model, VersionsMixin) or model._meta.label_lower in privately_cloned:
+        exempt = privately_cloned | KNOWN_WITHOUT_FAMILY_COLUMNS
+        if not issubclass(model, VersionsMixin) or model._meta.label_lower in exempt:
             continue
         present = {field.name for field in model._meta.concrete_fields}
         missing = [column for column in FAMILY_COLUMNS if column not in present]

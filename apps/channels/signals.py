@@ -2,9 +2,9 @@ from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 from django.utils import timezone
 
-from apps.channels.utils import delete_experiment_session_cached
 from apps.chat.models import ChatMessage, ChatMessageType
 from apps.experiments.models import ExperimentSession
+from apps.experiments.services import delete_experiment_session_cached
 
 
 @receiver(pre_save, sender=ExperimentSession)

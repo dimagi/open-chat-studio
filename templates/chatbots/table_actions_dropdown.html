@@ -4,7 +4,7 @@
       <i class="fa-solid fa-ellipsis-vertical"></i>
     </button>
     <ul tabindex="0" class="dropdown-content menu p-2 shadow bg-base-100 rounded-box w-48">
-      {% flag "flag_evaluations" %}
+      {% if perms.evaluations.add_evaluationdataset %}
         <li>
           <a href="{% url 'evaluations:dataset_new' team.slug %}"
             onclick="createDatasetWithFilters(this, '{{ experiment.id }}');">
@@ -12,7 +12,7 @@
             Create dataset
           </a>
         </li>
-      {% endflag "flag_evaluations" %}
+      {% endif %}
       {% flag "flag_session-analysis" %}
         <li>
           <a href="{% url 'analysis:create' team.slug experiment.id %}">

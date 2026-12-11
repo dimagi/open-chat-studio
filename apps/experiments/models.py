@@ -35,6 +35,7 @@ from django_cryptography.fields import encrypt
 from field_audit import audit_fields
 from field_audit.models import AuditAction, AuditingManager
 
+from apps.chat.exceptions import ModelRefusedTurnError, ProviderConfigurationError
 from apps.chat.models import Chat, ChatMessage, ChatMessageType
 from apps.chatbots.version_resolver import resolve_published_or_working
 from apps.events.versioning import TRIGGER_ACCESSORS, sync_triggers
@@ -65,7 +66,7 @@ from apps.utils.deletion import (
     has_related_pipeline_references,
 )
 from apps.utils.fields import SanitizedJSONField
-from apps.utils.models import BaseModel
+from apps.utils.models import BaseModel, UpdatedAtOnPartialSaveMixin
 from apps.utils.time import seconds_to_human
 from apps.web.dynamic_filters.datastructures import ColumnFilterData, FilterParams
 from apps.web.meta import absolute_url
@@ -289,7 +290,7 @@ class ConsentForm(BaseTeamModel, VersionsMixin):
         self.experiments.update(consent_form_id=Subquery(consent_form_id), audit_action=AuditAction.AUDIT)
         return True
 
-    def create_new_version(self, save=True):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, save=True):  # ty: ignore[incompatible-method-override]
         new_version = super().create_new_version(save=False)
         new_version.is_default = False
         new_version.save()
@@ -516,7 +517,7 @@ class ExperimentVersionSpec(VersionSpec):
 
     class Meta:
         model = "experiments.Experiment"
-        identity = frozenset(
+        identity_fields = frozenset(
             {
                 "id",
                 "team",
@@ -532,7 +533,12 @@ class ExperimentVersionSpec(VersionSpec):
                 "create_version_task_id",
             }
         )
-        regenerated = {"public_id": uuid4, "create_version_task_id": str}
+        regenerated_fields = {
+            "public_id": uuid4,
+            "create_version_task_id": str,
+            "version_description": str,
+            "is_default_version": bool,
+        }
 
     consent_form = Reference(Strategy.REUSE_UNCHANGED)
     pipeline = Reference(Strategy.NEW_VERSION, owned=True, provides="pipeline")
@@ -920,7 +926,7 @@ class Experiment(BaseTeamModel, VersionsMixin):
     def release_version_operation_lock(cls, experiment_id: int):
         cls.objects.get_all().filter(id=experiment_id).update(create_version_task_id="", audit_action=AuditAction.AUDIT)
 
-    def create_new_version(  # ty: ignore[invalid-method-override]
+    def create_new_version(  # ty: ignore[incompatible-method-override]
         self,
         version_description: str | None = None,
         make_default: bool = False,
@@ -1492,7 +1498,7 @@ class ExperimentSessionObjectManager(models.Manager):
         return queryset.annotate_with_message_count().order_by(last_activity_expression().desc())
 
 
-class ExperimentSession(BaseTeamModel):
+class ExperimentSession(UpdatedAtOnPartialSaveMixin, BaseTeamModel):
     """
     An individual session, e.g. an instance of a chat with an experiment
     """
@@ -1705,7 +1711,8 @@ class ExperimentSession(BaseTeamModel):
             trace_info: Metadata for adding to the trace
             fail_silently: Exceptions will not be suppresed if this is True
             use_experiment: The experiment whose data to use. This is useful for multi-bot setups where we want a
-            specific child bot to handle the check-in.
+            specific child bot to handle the check-in. Defaults to the published version, or the working version
+            if none is published.
             message_text: A message to deliver to the participant directly, bypassing the LLM.
         """
         if (instruction_prompt is None) == (message_text is None):
@@ -1731,7 +1738,7 @@ class ExperimentSession(BaseTeamModel):
         trace_service = None
         try:
             with transaction.atomic(), current_team(self.team):
-                experiment = use_experiment or self.experiment
+                experiment = use_experiment or self.experiment_version
                 trace_service = TracingService.create_for_experiment(experiment)
                 with trace_service.trace_or_span(
                     name=f"{experiment.name} - {trace_info.name}",
@@ -1747,11 +1754,14 @@ class ExperimentSession(BaseTeamModel):
                     span.set_outputs({"response": bot_message})
                     return trace_service.get_trace_metadata()
         except Exception as e:
-            log.exception(f"Could not send message to experiment session {self.id}. Reason: {e}")
+            if isinstance(e, ProviderConfigurationError):
+                log.warning("Could not send message to experiment session %s. Reason: %s", self.id, e)
+            else:
+                log.exception(f"Could not send message to experiment session {self.id}. Reason: {e}")
             if not fail_silently:
-                if trace_service:
-                    trace_metadata = trace_service.get_trace_metadata()
-                    e.trace_metadata = trace_metadata
+                # ModelRefusedTurnError exposes trace_metadata as a read-only property.
+                if trace_service and not isinstance(e, ModelRefusedTurnError):
+                    setattr(e, "trace_metadata", trace_service.get_trace_metadata())  # noqa: B010
                 raise e
 
     def _resolve_ad_hoc_message(
@@ -1806,7 +1816,7 @@ class ExperimentSession(BaseTeamModel):
             ExperimentHistoryManager,
         )
 
-        experiment = use_experiment or self.experiment
+        experiment = use_experiment or self.experiment_version
         history_manager = ExperimentHistoryManager(session=self, experiment=experiment, trace_service=trace_service)
         bot = EventBot(self, experiment, trace_info, history_manager)
         return bot.get_user_message(instruction_prompt)
@@ -1846,7 +1856,13 @@ class ExperimentSession(BaseTeamModel):
 
     @cached_property
     def experiment_version(self) -> Experiment:
-        """The Chatbot Version this session executes against — Published if one exists, Working otherwise."""
+        """The Chatbot Version this session executes against.
+
+        A session bound to a version snapshot uses that snapshot. Otherwise this is the Published Version if one
+        exists, else the Working Version.
+        """
+        if not self.experiment.is_working_version:
+            return self.experiment
         return resolve_published_or_working(self.experiment)
 
     @cached_property

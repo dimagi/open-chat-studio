@@ -6,7 +6,7 @@ import json
 import tempfile
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
 import dictdiffer
@@ -18,8 +18,6 @@ from apps.experiments.filters import ExperimentSessionFilter
 from apps.experiments.models import ExperimentSession
 from apps.human_annotations.models import AnnotationItem
 from apps.service_providers.tracing import OCS_TRACE_PROVIDER
-from apps.teams.flags import Flags
-from apps.teams.utils import flag_is_active_for_team
 from apps.utils.csv_export import neutralize_csv_formula
 from apps.web.dynamic_filters.datastructures import FilterParams
 
@@ -54,10 +52,12 @@ def _format_annotation_queues(items: Iterable[AnnotationItem]) -> str:
     return ", ".join(f"{item.queue.name} ({item.get_status_display()})" for item in ordered)
 
 
-def get_filtered_sessions(experiment, query_params, timezone):
+def get_filtered_sessions(experiment, query_params, timezone, user=None):
     sessions_queryset = ExperimentSession.objects.filter(experiment=experiment).select_related("participant__user")
     session_filter = ExperimentSessionFilter()
-    return session_filter.apply(sessions_queryset, filter_params=FilterParams(query_params), timezone=timezone)
+    return session_filter.apply(
+        sessions_queryset, filter_params=FilterParams(query_params), timezone=timezone, user=user
+    )
 
 
 def _get_participant_data_for_message(message) -> dict:
@@ -95,6 +95,8 @@ class ExportColumn:
     from_session: Callable[[ExperimentSession], Any] | None = None
     prefetch: tuple[str, ...] = ()
     required: bool = False
+    permission: str | None = None
+    """A permission the user must have to export this column."""
 
 
 EXPORT_COLUMNS: list[ExportColumn] = [
@@ -118,6 +120,7 @@ EXPORT_COLUMNS: list[ExportColumn] = [
         label="Annotation Queues",
         from_session=lambda s: neutralize_csv_formula(_format_annotation_queues(s.annotation_items.all())),
         prefetch=("chat__experiment_session__annotation_items__queue",),
+        permission="human_annotations.view_annotationqueue",
     ),
     ExportColumn(
         key="session_comments",
@@ -139,6 +142,11 @@ EXPORT_COLUMNS: list[ExportColumn] = [
         key="participant_public_id",
         label="Participant Public ID",
         from_session=lambda s: s.participant.public_id,
+    ),
+    ExportColumn(
+        key="participant_remote_id",
+        label="Participant Remote ID",
+        from_session=lambda s: neutralize_csv_formula(s.participant.remote_id),
     ),
     ExportColumn(
         key="message_tags",
@@ -178,25 +186,18 @@ def resolve_export_columns(keys: Iterable[str] | None = None) -> list[ExportColu
     return [column for column in EXPORT_COLUMNS if column.required or column.key in selected]
 
 
-_FLAG_GATED_COLUMNS = {
-    "annotation_queues": Flags.HUMAN_ANNOTATIONS.slug,
-}
+def export_columns_for_user(user) -> list[ExportColumn]:
+    """The columns `user` may export."""
+    return [column for column in EXPORT_COLUMNS if column.permission is None or user.has_perm(column.permission)]
 
 
-def _gate_flagged_columns(columns: list[ExportColumn], experiment) -> list[ExportColumn]:
-    """Blank the cells, keeping the header, of each column whose feature flag is off for the team."""
-    return [_blank(column) if _is_gated_off(column, team=experiment.team) else column for column in columns]
-
-
-def _is_gated_off(column: ExportColumn, *, team) -> bool:
-    flag = _FLAG_GATED_COLUMNS.get(column.key)
-    return flag is not None and not flag_is_active_for_team(team, flag)
-
-
-def _blank(column: ExportColumn) -> ExportColumn:
-    if column.from_session is not None:
-        return replace(column, from_session=lambda s: "", prefetch=())
-    return replace(column, from_message=lambda m, e, t: "", prefetch=())
+def export_column_keys_for_user(user, keys: Iterable[str] | None = None) -> list[str]:
+    """The keys in `keys` (all columns when ``None``) that `user` may export."""
+    allowed = [column.key for column in export_columns_for_user(user)]
+    if keys is None:
+        return allowed
+    selected = set(keys)
+    return [key for key in allowed if key in selected]
 
 
 def _message_id_chunks(chat_ids: list[int]) -> Iterator[list[int]]:
@@ -305,7 +306,7 @@ def generate_export_rows(
 
     ``columns`` is a list of column keys to include (see ``EXPORT_COLUMNS``); ``None`` includes all.
     """
-    export_columns = _gate_flagged_columns(resolve_export_columns(columns), experiment)
+    export_columns = resolve_export_columns(columns)
     yield _get_export_header(columns=export_columns, translation_language=translation_language)
 
     chat_ids = list(sessions_queryset.values_list("chat_id", flat=True))
