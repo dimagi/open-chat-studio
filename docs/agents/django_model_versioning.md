@@ -6,11 +6,14 @@ A versioned model declares how it travels between its working row and its versio
 `VersionSpec` (`apps/experiments/versioning.py`); publish, copy and revert are generated from that
 declaration, and `manage.py check` reports a declaration that does not match the model. The main
 entry point is `apps.experiments.Experiment.create_new_version`, whose spec is
-`ExperimentVersionSpec` beside the model; `PipelineVersionSpec` and `NodeVersionSpec` live in
-`apps/pipelines/versioning.py`. The smaller versioned models keep their `create_new_version`
-overrides, and a field added to one of those has to be handled in that override until the model
-is moved. A node param that names a database record is a `ParamReference` member of
-`NodeVersionSpec`; `Node.archive` and `Node.unarchive` read the same members.
+`ExperimentVersionSpec` in `apps/experiments/versioning.py` with the source material and consent form
+specs; each other app keeps its specs in its own `versioning.py` (`apps/pipelines`, `apps/events`,
+`apps/custom_actions`), bound from the app's `ready()`. The document models (`Collection`,
+`DocumentSource`, `File`, `FileChunkEmbedding`) keep their `create_new_version` overrides, and a field
+added to one of those has to be handled in that override until the model is moved. A node param that
+names a database record is a `ParamReference` member of `NodeVersionSpec`; `Node.archive` and
+`Node.unarchive` read the same members. Rows a record owns through a reverse foreign key (a chatbot's
+triggers, a node's custom action operations) are an `OwnedSet` member and travel by their own specs.
 
 When adding a field to a versioned model, decide whether it is versioned content (the default: it
 travels) or identity (add it to the spec's `Meta.identity`). When adding a foreign key to another

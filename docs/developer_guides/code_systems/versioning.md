@@ -79,12 +79,18 @@ operations are generated from it. To version a model:
       which is how a `unique=True` column such as `public_id` survives cloning.
     - A `Reference` member declares how a foreign key to another versioned model travels on publish
       (its `Strategy`), whether the target is `owned` (so a copy copies it and a revert resets it in
-      place), and what it `provides` to members declared after it. An `OwnedSet` member carries rows
-      reached through reverse accessors. A `ParamReference` member is an id inside a JSON field
-      (`Node.params["source_material_id"]`), with the FK column that mirrors it and an `Archiving`
-      policy for when a version holding it is archived. Members run in class-body order; a member that `reads` a
-      key no earlier member `provides` raises `VersionSpecError`, and the surrounding transaction
-      rolls back the clone and the advanced version number.
+      place), and what it `provides` to members declared after it. A `PRIVATE_CLONE` target (a
+      trigger's `EventAction`) is cloned without a family link and travelled by its own spec, so its
+      references are pinned on publish and mapped back on revert; a reference on a one-to-one field
+      runs before the clone's first save, since the insert has to hold the new target. An `OwnedSet`
+      member carries the rows a reverse foreign key reaches: each travels by its own spec under the
+      row being made, and a revert archives the working rows and restores the version's as new
+      working rows (`restore`). A `ParamReference` member is an id inside a JSON field
+      (`Node.params["source_material_id"]`), with the FK column that mirrors it (or `mirrored=False`
+      when nothing does) and an `Archiving` policy for when a version holding it is archived. Members
+      run in class-body order, one-to-one references first; a member that `reads` a key no member run
+      before it `provides` raises `VersionSpecError`, and the surrounding transaction rolls back the
+      clone and the advanced version number.
     - Four hooks are the only place model-specific imperative code remains. `on_clone(working, clone,
       **options)` runs on the clone before its first save (a parent to set, a key to rename);
       `on_publish(working, version, **options)` and `on_copy(working, copy, **options)` run after the
@@ -97,16 +103,17 @@ operations are generated from it. To version a model:
 
 4. Run `manage.py check`. The `versioning.*` system checks (`apps/experiments/checks.py`) reject a
    member that names nothing on the model, a foreign key to a versioned model that no member
-   declares, a `reads` that nothing provides, and identity names that are not fields. A versioned
-   model that lacks the family columns is reported too.
+   declares, a `reads` that nothing provides, identity names that are not fields, and a versioned
+   model that lacks the family columns unless a spec clones it privately (`E005`).
 
 5. Implement `version_details`: see the [VersionDetails section](#the-versiondetails-class).
 
 6. Filter returned objects to the UI: be sure to only return working versions to users.
 
 Calling `create_new_version()` on a spec-bound model publishes it; `create_new_version(is_copy=True)`
-copies it; `revert_to_version(version)` resets the working row. A model that has no spec yet falls
-back to cloning its row, and should get a spec before it grows references of its own.
+copies it; `revert_to_version(version)` resets the working row. The document models have no spec
+yet and fall back to cloning their rows; a model should get a spec before it grows references of
+its own.
 
 The shared test helpers in `apps/utils/tests/versioning_helpers.py` (`assert_snapshot`,
 `assert_family`) assert, in both directions, which fields a version carries.

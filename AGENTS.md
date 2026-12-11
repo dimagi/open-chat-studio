@@ -19,7 +19,7 @@ Open Chat Studio is a comprehensive platform for building, deploying, and evalua
 ## Architecture
 
 * Multi-tenancy: `BaseTeamModel` pattern; team membership + Waffle flags for feature control
-* Versioning: Experiments, Pipelines and their parts support working/published versions via `VersionsMixin`. `Experiment`, `Pipeline` and `Node` declare how they travel in a `VersionSpec`; the smaller versioned models still carry their own `create_new_version` overrides until each is moved onto a spec (see `docs/agents/django_model_versioning.md`)
+* Versioning: Experiments, Pipelines and their parts support working/published versions via `VersionsMixin`. Every versioned model but the document models (`Collection`, `DocumentSource`, `File`, `FileChunkEmbedding`) declares how it travels in a `VersionSpec`; those four still carry their own `create_new_version` overrides until they are moved onto specs (see `docs/agents/django_model_versioning.md`)
 * Async tasks: Celery + Redis for background ops (sync, evaluations, media processing)
 * API: DRF REST API (`/api/`) + OpenAI-compatible assistant endpoints
 * Frontend: React/TS (webpack) + HTMX + Alpine.js in Django templates
