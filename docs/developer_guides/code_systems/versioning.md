@@ -81,11 +81,14 @@ operations are generated from it. To version a model:
     - A `Reference` member declares how a foreign key to another versioned model travels on publish
       (its `Strategy`), whether the target is `owned` (so a copy copies it and a revert resets it in
       place), and what it `provides` to members declared after it. An `OwnedSet` member carries rows
-      reached through reverse accessors. A `ParamReference` member is an id inside a JSON field
-      (`Node.params["source_material_id"]`), with the FK column that mirrors it and an `Archiving`
-      policy for when a version holding it is archived. Members run in class-body order; a member that `reads` a
-      key no earlier member `provides` raises `VersionSpecError`, and the surrounding transaction
-      rolls back the clone and the advanced version number.
+      reached through reverse accessors. A `ParamReference` member is an id under a key of
+      a JSON field (`source_material_id` in a node's params), with the FK column that holds the same
+      reference and an `Archiving` policy for when a version holding it is archived. On `Node` the
+      column is the record of the reference and `params` keeps a mirror of it, so `NodeVersionSpec`
+      overlays the columns onto the clone's params before the members run and writes the result
+      back to the columns after. Members run in class-body order; a member that `reads` a key no
+      earlier member `provides` raises `VersionSpecError`, and the surrounding transaction rolls
+      back the clone and the advanced version number.
     - Four hooks are the only place model-specific imperative code remains. `on_clone(working, clone,
       **options)` runs on the clone before its first save (a parent to set, a key to rename);
       `on_publish(working, version, **options)` and `on_copy(working, copy, **options)` run after the
