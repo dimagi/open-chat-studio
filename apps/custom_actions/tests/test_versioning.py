@@ -5,6 +5,7 @@ from django.test.utils import CaptureQueriesContext
 from apps.custom_actions.models import CustomActionOperation
 from apps.custom_actions.versioning import CustomActionOperationVersionSpec
 from apps.experiments.checks import check_spec
+from apps.experiments.versioning import VersionSpecError
 from apps.utils.factories.custom_actions import CustomActionFactory
 from apps.utils.factories.pipelines import NodeFactory, PipelineFactory
 
@@ -93,3 +94,16 @@ def test_an_operation_archives_like_any_versioned_row(custom_action):
 
     assert not CustomActionOperation.objects.filter(pk=weather_get.pk).exists()
     assert CustomActionOperation.objects.get_all().get(pk=weather_get.pk).is_archived
+
+
+@pytest.mark.django_db()
+def test_an_operation_travels_only_under_a_node(custom_action):
+    node = NodeFactory.create(type="LLMResponseWithPrompt", params={"custom_actions": ["weather_get"]})
+    weather_get = CustomActionOperation.objects.create(
+        custom_action=custom_action, node=node, operation_id="weather_get"
+    )
+
+    with pytest.raises(VersionSpecError, match="travels under its node"):
+        weather_get.create_new_version()
+
+    assert node.custom_action_operations.count() == 1

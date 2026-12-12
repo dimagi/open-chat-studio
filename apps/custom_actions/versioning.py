@@ -11,6 +11,7 @@ class CustomActionOperationVersionSpec(VersionSpec):
     class Meta:
         model = "custom_actions.CustomActionOperation"
         identity_fields = frozenset({"id", "created_at", "updated_at", "working_version", "is_archived", "node"})
+        owner_field = "node"
 
     def on_publish(self, working, version, **options) -> None:
         version.operation_schema = get_standalone_schema_for_action_operation(version)

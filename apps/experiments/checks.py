@@ -46,6 +46,12 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
         for name in sorted((regenerated.keys() & forward) - identity)
     )
 
+    owner_field = getattr(spec_cls.Meta, "owner_field", None)
+    if owner_field and not any(f.name == owner_field and f.many_to_one for f in model._meta.concrete_fields):
+        messages.append(
+            _error(spec_cls, f"Meta.owner_field names {owner_field!r}, which is not a foreign key of {label}", "E004")
+        )
+
     for member in spec_cls.members:
         messages.extend(_error(spec_cls, message, code) for code, message in member.check(model))
 

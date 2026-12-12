@@ -43,6 +43,7 @@ class StaticTriggerVersionSpec(VersionSpec):
     class Meta:
         model = "events.StaticTrigger"
         identity_fields = TRIGGER_IDENTITY
+        owner_field = "experiment"
 
     action = Reference(Strategy.PRIVATE_CLONE)
 
@@ -54,6 +55,7 @@ class TimeoutTriggerVersionSpec(VersionSpec):
     class Meta:
         model = "events.TimeoutTrigger"
         identity_fields = TRIGGER_IDENTITY
+        owner_field = "experiment"
 
     action = Reference(Strategy.PRIVATE_CLONE)
 
@@ -65,5 +67,6 @@ class ScheduledTriggerVersionSpec(VersionSpec):
         model = "events.ScheduledTrigger"
         identity_fields = TRIGGER_IDENTITY | {"fired_at"}
         regenerated_fields = {"fired_at": lambda: None}
+        owner_field = "experiment"
 
     action = Reference(Strategy.PRIVATE_CLONE)

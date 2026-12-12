@@ -11,8 +11,10 @@ EXPERIMENT = "experiments.Experiment"
 IDENTITY = ExperimentVersionSpec().identity_fields
 
 
-def declare(*, model=EXPERIMENT, identity_fields=IDENTITY, regenerated_fields=None, **members):
+def declare(*, model=EXPERIMENT, identity_fields=IDENTITY, regenerated_fields=None, owner_field=None, **members):
     meta = {"model": model, "identity_fields": identity_fields, "regenerated_fields": regenerated_fields or {}}
+    if owner_field:
+        meta["owner_field"] = owner_field
     return type("ThrowawaySpec", (VersionSpec,), {"Meta": type("Meta", (), meta), **members})
 
 
@@ -124,6 +126,8 @@ class TestSpecChecks:
         [
             pytest.param({"identity_fields": IDENTITY | {"colour"}}, id="identity"),
             pytest.param({"regenerated_fields": {"colour": lambda: 1}}, id="regenerated"),
+            pytest.param({"owner_field": "colour"}, id="owner-field-missing"),
+            pytest.param({"owner_field": "name"}, id="owner-field-not-a-foreign-key"),
         ],
     )
     def test_E004_identity_and_regenerated_name_real_fields(self, meta):

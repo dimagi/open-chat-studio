@@ -11,6 +11,7 @@ from apps.events.versioning import (
     action_param_references,
 )
 from apps.experiments.checks import check_spec
+from apps.experiments.versioning import VersionSpecError
 from apps.utils.factories.events import (
     EventActionFactory,
     ScheduledTriggerFactory,
@@ -44,6 +45,21 @@ def test_an_unmirrored_reference_is_displayed_by_the_id_in_params():
 
     assert member.resolve_for_display(action, pipeline.id) == pipeline
     assert member.related_names_to_prefetch() == ([], [])
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    "factory",
+    [StaticTriggerFactory, TimeoutTriggerFactory, ScheduledTriggerFactory],
+    ids=["static", "timeout", "scheduled"],
+)
+def test_a_trigger_travels_only_under_a_chatbot(factory):
+    trigger = factory()
+
+    with pytest.raises(VersionSpecError, match="travels under its experiment"):
+        trigger.create_new_version()
+
+    assert not trigger.versions.exists()
 
 
 def _pipeline_start_trigger(experiment, pipeline_id):
@@ -86,6 +102,23 @@ class TestPublish:
             )
         assert version.timeout_triggers.get().config_changed_at == timeout.config_changed_at
         assert version.scheduled_triggers.get().fired_at is None
+
+    def test_an_action_nothing_pins_is_written_once(self):
+        """`EventAction.save` recalculates schedules on an update, which params from before the schedule
+        fields existed cannot survive."""
+        experiment = ExperimentFactory()
+        StaticTriggerFactory(
+            experiment=experiment,
+            type=StaticTriggerType.CONVERSATION_END,
+            action=EventActionFactory(action_type=EventActionType.SCHEDULETRIGGER, params={"name": "legacy"}),
+        )
+
+        version = experiment.create_new_version()
+        copy = experiment.create_new_version(is_copy=True)
+        experiment.revert_to_version(version)
+
+        for chatbot in (version, copy, experiment):
+            assert chatbot.static_triggers.get().action.params == {"name": "legacy"}
 
     def test_a_pipeline_param_is_pinned_once_and_reused_while_the_pipeline_is_unchanged(self):
         experiment = ExperimentFactory()

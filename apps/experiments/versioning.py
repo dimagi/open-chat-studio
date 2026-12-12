@@ -1,6 +1,7 @@
 import logging
 from collections import defaultdict
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass
 from dataclasses import field as data_field
 from enum import StrEnum
@@ -417,8 +418,9 @@ def private_clone(row, operation: Operation):
 class Member:
     """One declared part of a `VersionSpec`; subclasses say how it travels on each operation.
 
-    `provides` names a context key the member writes its result to; `reads` names keys an earlier
-    member must have provided, so a member declared before one it depends on raises `VersionSpecError`."""
+    `provides` names a context key the member writes its result to; `reads` names keys a member run
+    before it must have provided, or the traversal raises `VersionSpecError`. Members run in class-body
+    order, except that one whose `travels_before_insert` holds runs ahead of the clone's first save."""
 
     name: str
 
@@ -544,7 +546,7 @@ class OwnedSet(Member):
 
     Each child travels by its own spec, attached to the record being made through the foreign key the
     accessor reverses: publish and copy make a child under the new row for every child of the working
-    one, and revert archives the working children and restores the version's as new working children.
+    one, and revert archives every working child and restores the version's as new working children.
     `children(row, accessor)` narrows which rows travel; the default is every row the accessor reaches.
     `via` is a bridge `(working, other, operation, context)` for a set whose rows need more than that,
     and what it returns is what the member `provides`."""
@@ -579,7 +581,7 @@ class OwnedSet(Member):
             return
         for accessor in self.accessors:
             parent = self._parent_field(type(working), accessor)
-            stale = list(self._rows(working, accessor))
+            stale = list(getattr(working, accessor).all())
             for child in self._rows(version, accessor):
                 spec_of(child).restore(child, attach={parent: working})
             for child in stale:
@@ -833,7 +835,12 @@ class VersionSpec:
     that never travel: the row's own identity, the family columns and lifecycle state. Every other
     concrete field is a row field that travels by being cloned, unless a member declares it.
     `Meta.regenerated_fields` maps an identity field to a factory for the clone's fresh value, applied
-    before its first save. Members run in class-body order; the hooks run after them."""
+    before its first save. `Meta.owner_field` names the foreign key to the record the row belongs to; a
+    new row is then made only with that field in `attach`.
+
+    A traversal clones the row, runs `on_clone`, then the members in class-body order in two phases:
+    those that travel before the insert (a one-to-one target), the clone's first save, then the rest.
+    `on_publish` and `on_copy` run after the members and `on_revert` after the working row is saved."""
 
     registry: ClassVar[dict[str, type["VersionSpec"]]] = {}
     members: ClassVar[tuple[Member, ...]] = ()
@@ -842,6 +849,7 @@ class VersionSpec:
         model: str
         identity_fields: frozenset[str] = frozenset()
         regenerated_fields: dict[str, Callable[[], Any]] = {}
+        owner_field: str | None = None
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -869,6 +877,10 @@ class VersionSpec:
     @property
     def regenerated_fields(self) -> dict[str, Callable[[], Any]]:
         return dict(getattr(self.Meta, "regenerated_fields", {}))
+
+    @property
+    def owner_field(self) -> str | None:
+        return getattr(self.Meta, "owner_field", None)
 
     @property
     def row_fields(self) -> list[Field]:
@@ -920,13 +932,15 @@ class VersionSpec:
         """Model-specific work after the members, before the copy's final save."""
 
     def on_revert(self, working, version) -> None:
-        """Model-specific work after the working row and its members are written."""
+        """Model-specific work after the working row and its members are written, on a revert and on a
+        restore alike."""
 
     @transaction.atomic()
     def publish(self, working, *, private: bool = False, attach: dict[str, Any] | None = None, **options):
         """Snapshot `working` into a new version, numbering it and advancing the working row. A `private`
         snapshot has no family link and no number: it belongs to the row that references it. `attach`
         sets fields on the clone before its first save (the parent an owned row is made under)."""
+        self._require_owner(attach)
         version = self._clone(working)
         if self.linked:
             version.working_version_id = None if private else working.pk
@@ -940,15 +954,17 @@ class VersionSpec:
         for member in early:
             member.publish(working, version, context)
         version.save()
+        saved = self._column_values(version)
         for member in late:
             member.publish(working, version, context)
         self.on_publish(working, version, **options)
-        version.save()
+        self._save_changes(version, saved)
         return version
 
     @transaction.atomic()
     def copy(self, working, *, attach: dict[str, Any] | None = None, **options):
         """Duplicate `working` into a new working record with no family link, numbered from one."""
+        self._require_owner(attach)
         copy = self._clone(working)
         if self.linked:
             copy.working_version_id = None
@@ -962,10 +978,11 @@ class VersionSpec:
         for member in early:
             member.copy(working, copy, context)
         copy.save()
+        saved = self._column_values(copy)
         for member in late:
             member.copy(working, copy, context)
         self.on_copy(working, copy, **options)
-        copy.save()
+        self._save_changes(copy, saved)
         return copy
 
     @transaction.atomic()
@@ -973,6 +990,7 @@ class VersionSpec:
         """A new working record made from `version`: its content as the version holds it, with the records
         its members name mapped back to working ones, as a revert maps them. For a version whose working
         counterpart is gone: an owned row the working set no longer has, a private target."""
+        self._require_owner(attach)
         working = self._clone(version)
         if self.linked:
             working.working_version_id = None
@@ -985,9 +1003,11 @@ class VersionSpec:
         for member in early:
             member.revert(working, version)
         working.save()
+        saved = self._column_values(working)
         for member in late:
             member.revert(working, version)
-        working.save()
+        self._save_changes(working, saved)
+        self.on_revert(working, version)
         return working
 
     @transaction.atomic()
@@ -1016,10 +1036,27 @@ class VersionSpec:
         early = tuple(member for member in members if member.travels_before_insert(self.model))
         return early, tuple(member for member in members if member not in early)
 
+    def _require_owner(self, attach: dict[str, Any] | None) -> None:
+        owner = self.owner_field
+        if owner and owner not in (attach or {}):
+            raise VersionSpecError(
+                f"{self.Meta.model} travels under its {owner}: `attach` has to name the {owner} of the new row"
+            )
+
     @staticmethod
     def _attach(clone, attach: dict[str, Any] | None) -> None:
         for name, value in (attach or {}).items():
             setattr(clone, name, value)
+
+    @staticmethod
+    def _column_values(row) -> dict[str, Any]:
+        return {field.attname: deepcopy(getattr(row, field.attname)) for field in row._meta.concrete_fields}
+
+    def _save_changes(self, row, saved: dict[str, Any]) -> None:
+        """Save `row` if a member or a hook changed a column since its insert; a model's `save` may act on
+        an update, so a row nothing touched is not written again."""
+        if self._column_values(row) != saved:
+            row.save()
 
     def _next_number(self, working, current: int) -> int:
         """Advance the working row past `current`, the number `_clone` read under its lock, so two

@@ -44,9 +44,9 @@ def bind_widget(**members):
     return type("WidgetSpec", (VersionSpec,), {"Meta": type("Meta", (), meta), **members})
 
 
-def bind_part(**members):
-    meta = type("Meta", (), {"model": PART, "identity_fields": PART_IDENTITY})
-    return type("PartSpec", (VersionSpec,), {"Meta": meta, **members})
+def bind_part(owner_field=None, **members):
+    meta = {"model": PART, "identity_fields": PART_IDENTITY, **({"owner_field": owner_field} if owner_field else {})}
+    return type("PartSpec", (VersionSpec,), {"Meta": type("Meta", (), meta), **members})
 
 
 def make_widget(models, **kwargs):
@@ -558,6 +558,46 @@ class TestOwnedSet:
 
         assert [part.name for part in version.parts.all()] == ["kept"]
 
+    def test_revert_archives_a_working_child_the_set_does_not_carry(self, models):
+        _widget_model, part_model = models
+        bind_part()
+        kept_only = OwnedSet(children=lambda row, accessor: getattr(row, accessor).filter(name="kept"))
+        bind_widget(**declared_references(), parts=kept_only)
+        working = make_widget(models)
+        part_model.objects.create(name="kept", owner=working)
+        version = working.create_new_version()
+        left = part_model.objects.create(name="left", owner=working)
+
+        working.revert_to_version(version)
+
+        assert [part.name for part in working.parts.all()] == ["kept"]
+        assert part_model.objects.get_all().get(pk=left.pk).is_archived
+
+    def test_a_set_names_the_owner_of_each_child_it_makes(self, models):
+        _widget_model, part_model = models
+        bind_part(owner_field="owner")
+        live = Reference(Strategy.LIVE_REFERENCE)
+        bind_widget(part=live, live_part=Reference(Strategy.LIVE_REFERENCE), parts=OwnedSet())
+        working = make_widget(models)
+        part_model.objects.create(name="first", owner=working)
+
+        version = working.create_new_version()
+        copy = working.create_new_version(is_copy=True)
+        working.revert_to_version(version)
+
+        assert [row.parts.get().owner_id for row in (version, copy, working)] == [version.id, copy.id, working.id]
+
+    @pytest.mark.parametrize("operation", ["publish", "copy", "restore"])
+    def test_a_row_with_an_owner_field_travels_only_under_an_owner(self, models, operation):
+        _widget_model, part_model = models
+        spec = bind_part(owner_field="owner")()
+        part = part_model.objects.create(name="first", owner=make_widget(models))
+
+        with pytest.raises(VersionSpecError, match="travels under its owner"):
+            getattr(spec, operation)(part)
+
+        assert part_model.objects.get_all().filter(name="first").count() == 1
+
     def test_a_child_without_a_spec_is_refused(self, models):
         _widget_model, part_model = models
         bind_widget(**declared_references(), parts=OwnedSet())
@@ -946,3 +986,25 @@ class TestHooks:
         Observed().revert(working, version)
 
         assert seen["saved_name"] == "widget"
+
+
+def test_a_clone_nothing_changes_after_its_insert_is_saved_once(models):
+    """A model's `save` may act on an update (an event action recalculates schedules), so a clone that
+    no member or hook touched after its insert is not written again."""
+    _widget_model, part_model = models
+    spec = bind_part()()
+    part = part_model.objects.create(name="part")
+    saves = []
+
+    def record_save(sender, instance, created, **kwargs):
+        saves.append(created)
+
+    post_save.connect(record_save, sender=part_model)
+    try:
+        version = spec.publish(part)
+        spec.copy(part)
+        spec.restore(version)
+    finally:
+        post_save.disconnect(record_save, sender=part_model)
+
+    assert saves == [True, True, True]
