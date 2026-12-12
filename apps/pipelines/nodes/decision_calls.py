@@ -4,10 +4,6 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from langchain_core.callbacks import CallbackManager, CallbackManagerForLLMRun
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, LLMResult
-
 from apps.chat.exceptions import ProviderConfigurationError
 from apps.pipelines.models import PipelineChatHistoryModes
 from apps.service_providers.llm_service.decision_backend import (
@@ -19,6 +15,9 @@ from apps.service_providers.llm_service.decision_backend import (
 from apps.service_providers.llm_service.error_classification import AUTHENTICATION_MESSAGE
 
 if TYPE_CHECKING:
+    from langchain_core.callbacks import CallbackManagerForLLMRun
+    from langchain_core.messages import BaseMessage
+
     from apps.pipelines.nodes.context import NodeContext
     from apps.pipelines.nodes.nodes import RouterNode
 
@@ -71,14 +70,16 @@ def _history_limit(node: "RouterNode") -> int:
     return HISTORY_LIMIT
 
 
-def _history_entry(message: BaseMessage) -> dict:
+def _history_entry(message: "BaseMessage") -> dict:
     return {"role": message.type, "content": message.text[:MESSAGE_CHARACTER_LIMIT]}
 
 
 def _start_call(
     node: "RouterNode", backend: DecisionBackend, model_name: str, request_text: str
-) -> CallbackManagerForLLMRun:
+) -> "CallbackManagerForLLMRun":
     """Report the call to the run's callbacks as an LLM call, so tracers and cost tracking see it."""
+    from langchain_core.callbacks import CallbackManager  # noqa: PLC0415 - heavy lib, slow startup
+
     config = node._config or {}
     manager = CallbackManager.configure(
         inheritable_callbacks=config.get("callbacks"),
@@ -90,7 +91,10 @@ def _start_call(
     return run
 
 
-def _end_call(run: CallbackManagerForLLMRun, response: DecisionResponse) -> None:
+def _end_call(run: "CallbackManagerForLLMRun", response: DecisionResponse) -> None:
+    from langchain_core.messages import AIMessage  # noqa: PLC0415 - heavy lib, slow startup
+    from langchain_core.outputs import ChatGeneration, LLMResult  # noqa: PLC0415 - heavy lib, slow startup
+
     usage = response.usage
     message = AIMessage(
         content=json.dumps(response.raw_answers),
