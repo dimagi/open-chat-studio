@@ -12,9 +12,10 @@ from rest_framework.views import APIView
 
 from apps.annotations.models import CustomTaggedItem
 from apps.annotations.prefetch import attach_chat_tagged_items
-from apps.api.keyset import encode_cursor, keyset_page
+from apps.api.keyset import decode_cursor, encode_cursor, keyset_page
 from apps.api.permissions import BASE_PERMISSION_CLASSES
 from apps.api.v2.sync.permissions import CanViewMessages, CanViewSessions
+from apps.api.v2.sync.queries import message_page_ids
 from apps.api.v2.sync.serializers import (
     MessagePageSerializer,
     MessageQuerySerializer,
@@ -37,12 +38,15 @@ class SyncView(APIView):
     required_scopes = ["sessions"]
 
     def page(self, queryset, params, serializer_class) -> Response:
-        queryset = queryset.filter(updated_at__lte=timezone.now() - SYNC_SETTLE_WINDOW)
         scope = self.selection(params)
-        rows, has_more = keyset_page(queryset, params.get("cursor"), params["limit"], scope)
+        settled_before = timezone.now() - SYNC_SETTLE_WINDOW
+        rows, has_more = self.rows_after(queryset, params.get("cursor"), scope, settled_before, params["limit"])
         cursor = encode_cursor(rows[-1], scope) if rows else params.get("cursor")
         results = serializer_class(self.prepare(rows), many=True, context={"request": self.request}).data
         return Response({"cursor": cursor, "has_more": has_more, "results": results})
+
+    def rows_after(self, queryset, cursor, scope, settled_before, limit) -> tuple[list, bool]:
+        return keyset_page(queryset.filter(updated_at__lte=settled_before), cursor, limit, scope)
 
     def prepare(self, rows: list) -> list:
         return rows
@@ -68,9 +72,6 @@ class SyncView(APIView):
             sessions = sessions.filter(Q(experiment_id__in=allowed) | Q(experiment__working_version_id__in=allowed))
         return sessions
 
-    def reachable_messages(self):
-        return ChatMessage.objects.filter(chat__experiment_session__in=self.reachable_sessions())
-
     @cached_property
     def allowed_chatbot_ids(self) -> list[int]:
         """The token's allowlist, archived chatbots included: archiving one keeps its sessions readable."""
@@ -95,15 +96,8 @@ class SessionListView(SyncView):
         query.is_valid(raise_exception=True)
         params = query.validated_data
 
-        sessions = self.reachable_sessions().select_related("experiment__working_version", "participant", "chat")
-        if "chatbot" in params:
-            # A session on a published version points at that version, which has its own public ID.
-            chatbot = params["chatbot"]
-            sessions = sessions.filter(
-                Q(experiment__public_id=chatbot) | Q(experiment__working_version__public_id=chatbot)
-            )
-        if "participant" in params:
-            sessions = sessions.filter(participant__public_id=params["participant"])
+        sessions = _filter_sessions(self.reachable_sessions(), params)
+        sessions = sessions.select_related("experiment__working_version", "participant", "chat")
         if "platform" in params:
             sessions = sessions.filter(platform=params["platform"])
         if params.get("tags"):
@@ -134,22 +128,31 @@ class MessageListView(SyncView):
         query.is_valid(raise_exception=True)
         params = query.validated_data
 
-        messages = self.reachable_messages().select_related("chat__experiment_session").prefetch_related("tags")
-        if "chatbot" in params:
-            chatbot = params["chatbot"]
-            messages = messages.filter(
-                Q(chat__experiment_session__experiment__public_id=chatbot)
-                | Q(chat__experiment_session__experiment__working_version__public_id=chatbot)
-            )
+        sessions = _filter_sessions(self.reachable_sessions(), params)
         if "session" in params:
-            messages = messages.filter(chat__experiment_session__external_id=params["session"])
-        if "participant" in params:
-            messages = messages.filter(chat__experiment_session__participant__public_id=params["participant"])
-        return self.page(messages, params, MessageSerializer)
+            sessions = sessions.filter(external_id=params["session"])
+        return self.page(sessions, params, MessageSerializer)
+
+    def rows_after(self, queryset, cursor, scope, settled_before, limit) -> tuple[list, bool]:
+        """``queryset`` holds the sessions whose messages are paged."""
+        after = decode_cursor(cursor, scope) if cursor else None
+        ids, has_more = message_page_ids(queryset, after, settled_before, limit)
+        messages = ChatMessage.objects.filter(id__in=ids).select_related("chat__experiment_session")
+        return sorted(messages.prefetch_related("tags"), key=lambda m: (m.updated_at, m.id)), has_more
 
     def prepare(self, rows: list) -> list:
         ChatMessage.prefetch_attached_files(rows)
         return rows
+
+
+def _filter_sessions(sessions, params):
+    if "chatbot" in params:
+        # A session on a published version points at that version, which has its own public ID.
+        chatbot = params["chatbot"]
+        sessions = sessions.filter(Q(experiment__public_id=chatbot) | Q(experiment__working_version__public_id=chatbot))
+    if "participant" in params:
+        sessions = sessions.filter(participant__public_id=params["participant"])
+    return sessions
 
 
 def _chat_has_tag(names: list[str], team) -> Exists:
