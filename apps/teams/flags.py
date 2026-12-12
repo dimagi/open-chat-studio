@@ -33,13 +33,9 @@ class Flags(FlagInfo, Enum):
 
     OPEN_AI_VOICE_ENGINE = ("flag_open_ai_voice_engine", "Enables OpenAI voice synthesis for audio responses")
 
-    SESSION_ANALYSIS = ("flag_session-analysis", "Enables detailed session analysis and reporting")
-
     SSO_LOGIN = ("flag_sso_login", "Enables Single Sign-On authentication integration", "")
 
     COMMCARE_CONNECT = ("flag_commcare_connect", "Enables integration with CommCare Connect platform", "")
-
-    EVALS = ("flag_evaluations", "Chatbot Evaluations (beta)", "evals", [], True)
 
     MCP = ("flag_mcp", "MCP tool support for chatbots (alpha)")
 
@@ -56,37 +52,11 @@ class Flags(FlagInfo, Enum):
         "Testing endpoints for custom actions (internal use only)",
     )
 
-    HUMAN_ANNOTATIONS = ("flag_human_annotations", "Human annotation queues for labeling and review", "", [], True)
-
     EMAIL_CHANNEL = ("flag_email_channel", "Email messaging channel for chatbots", "", [], True)
 
     JSON_COLLECTION_LOADER = (
         "flag_json_collection_loader",
         "JSON Collection document source loader",
-        "",
-        [],
-        True,
-    )
-
-    ASSESSMENTS_CONCORDANCE = (
-        "flag_assessments_concordance",
-        "Concordance view comparing evaluations vs human annotations (alpha)",
-        "",
-        ["flag_evaluations", "flag_human_annotations"],
-        True,
-    )
-
-    CONTEXTUAL_RETRIEVAL = (
-        "flag_contextual_retrieval",
-        "Contextual retrieval - generate per-chunk context headers at indexing time (issue #2681)",
-        "",
-        [],
-        True,
-    )
-
-    HYBRID_SEARCH = (
-        "flag_hybrid_search",
-        "Hybrid search - fuse dense and lexical collection retrieval with RRF (issue #2681)",
         "",
         [],
         True,

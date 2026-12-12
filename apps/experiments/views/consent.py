@@ -17,7 +17,7 @@ class ConsentFormHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templa
     template_name = "generic/object_home.html"
     permission_required = "experiments.view_consentform"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         return {
             "active_tab": "consent_forms",
             "title": "Consent Forms",
@@ -27,7 +27,7 @@ class ConsentFormHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templa
         }
 
 
-class ConsentFormTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class ConsentFormTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = ConsentForm
     table_class = ConsentFormTable
     template_name = "table/single_table.html"

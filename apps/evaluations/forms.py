@@ -35,6 +35,7 @@ from apps.evaluations.tasks import (
     create_dataset_from_sessions_task,
 )
 from apps.evaluations.utils import parse_history_text
+from apps.experiments.filters import ExperimentSessionFilter
 from apps.experiments.models import Experiment, ExperimentSession
 from apps.files.models import File
 from apps.human_annotations.models import AnnotationQueue, QueueStatus
@@ -1216,10 +1217,11 @@ class DatasetAutoPopulationRuleForm(forms.ModelForm):
             "filter_query_string": forms.HiddenInput(),
         }
 
-    def __init__(self, *args, team, dataset, **kwargs):
+    def __init__(self, *args, team, dataset, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.team = team
         self.dataset = dataset
+        self.user = user
         self.fields["source_experiment"].queryset = (
             Experiment.objects.working_versions_queryset().filter(team=team).order_by("name")
         )
@@ -1234,7 +1236,10 @@ class DatasetAutoPopulationRuleForm(forms.ModelForm):
             raise forms.ValidationError(f"Invalid filter query: {e}") from e
         if not params.filters:
             raise forms.ValidationError("Filter query is malformed: no complete column/operator/value triples found.")
-        return params.to_query()
+        permitted = ExperimentSessionFilter.restrict_params(params, self.user)
+        if len(permitted.filters) != len(params.filters):
+            raise forms.ValidationError("The filter uses a column you do not have permission to filter on.")
+        return permitted.to_query()
 
     def clean_source_experiment(self):
         experiment = self.cleaned_data.get("source_experiment")

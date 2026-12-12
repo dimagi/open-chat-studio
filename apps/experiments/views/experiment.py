@@ -24,6 +24,7 @@ from django.http import (
     HttpResponseGone,
     HttpResponseRedirect,
     JsonResponse,
+    QueryDict,
 )
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.response import TemplateResponse
@@ -39,8 +40,6 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 from django_tables2 import SingleTableView
 
-from apps.analysis.const import LANGUAGE_CHOICES
-from apps.analysis.translation import translate_messages_with_llm
 from apps.annotations.models import CustomTaggedItem, Tag, UserComment
 from apps.channels.datamodels import Attachment
 from apps.channels.exceptions import ChannelDisabledException
@@ -60,7 +59,8 @@ from apps.experiments.decorators import (
     verify_session_access_cookie,
 )
 from apps.experiments.email import send_chat_link_email
-from apps.experiments.export import EXPORT_COLUMNS
+from apps.experiments.export import export_column_keys_for_user, export_columns_for_user
+from apps.experiments.filters import ExperimentSessionFilter
 from apps.experiments.forms import (
     ConsentForm,
     TranslateMessagesForm,
@@ -83,6 +83,7 @@ from apps.experiments.tasks import (
     async_export_chat,
     get_response_for_webchat_task,
 )
+from apps.experiments.translation import LANGUAGE_CHOICES, translate_messages_with_llm
 from apps.files.content_type import read_sample
 from apps.files.models import File, FilePurpose
 from apps.service_providers.file_limits import blocked_file_reason
@@ -94,12 +95,13 @@ from apps.teams.mixins import LoginAndTeamRequiredMixin
 from apps.trace.models import Trace
 from apps.utils.decorators import sunset
 from apps.utils.sunset import sunset_view
+from apps.web.dynamic_filters.datastructures import FilterParams
 from apps.web.waf import WafRule, waf_allow
 
 legacy_web_chat_sunset = sunset(LEGACY_WEB_CHAT.sunset_at, successor_url=LEGACY_WEB_CHAT.successor_url)
 
 
-class ExperimentVersionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class ExperimentVersionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = Experiment
     table_class = ExperimentVersionsTable
     template_name = "experiments/experiment_version_table.html"
@@ -298,7 +300,7 @@ def _disabled_web_channel_response(request) -> TemplateResponse | None:
     web_channel = ExperimentChannel.objects.filter(team=request.team, platform=ChannelPlatform.WEB).first()
     if not (web_channel and web_channel.is_disabled):
         return None
-    return _channel_disabled_page(request, web_channel.disabled_message)
+    return _channel_disabled_page(request, web_channel.disabled_reply)
 
 
 def _resolve_consent_identifier(consent, form, user, team) -> tuple[str, bool]:
@@ -480,14 +482,17 @@ def generate_chat_export(request, team_slug: str, experiment_id: str):
     experiment = get_object_or_404(Experiment, id=experiment_id, team=request.team)
     parsed_url = urlparse(request.htmx.current_url)
     # Empty only for a page loaded before column selection existed; the modal always sends required columns.
-    columns = request.POST.getlist("columns") or None
+    columns = export_column_keys_for_user(request.user, request.POST.getlist("columns") or None)
+    filter_params = ExperimentSessionFilter.restrict_params(
+        FilterParams.from_query_params(QueryDict(parsed_url.query)), request.user
+    )
     task_id = async_export_chat.delay(
-        experiment_id=experiment_id, query_params=parsed_url.query, time_zone=timezone, columns=columns
+        experiment_id=experiment_id, query_params=filter_params.to_query(), time_zone=timezone, columns=columns
     )
     return TemplateResponse(
         request,
         "experiments/components/exports.html",
-        {"experiment": experiment, "task_id": task_id, "export_columns": EXPORT_COLUMNS},
+        {"experiment": experiment, "task_id": task_id, "export_columns": export_columns_for_user(request.user)},
     )
 
 

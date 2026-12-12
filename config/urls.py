@@ -67,7 +67,6 @@ team_urlpatterns = [
     path("documents/", include("apps.documents.urls")),
     path("chatbots/", include("apps.chatbots.urls")),
     path("dashboard/", include("apps.dashboard.urls", namespace="dashboard")),
-    path("analysis/", include("apps.analysis.urls", namespace="analysis")),
     path("evaluations/concordance/", include("apps.assessments.urls")),
     path("evaluations/", include("apps.evaluations.urls")),
     path("traces/", include("apps.trace.urls")),

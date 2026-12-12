@@ -152,7 +152,7 @@ def build_integration_filter_pills(
     return pills
 
 
-class IntegrationsTableView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class IntegrationsTableView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """Lists every configured integration for the team, across all provider types.
 
     No `PermissionRequiredMixin`: viewing any of the underlying provider sections has

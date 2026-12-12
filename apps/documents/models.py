@@ -19,9 +19,8 @@ from apps.documents.rerankers import Reranker
 from apps.experiments.versioning import VersionDetails, VersionField, VersionsMixin, VersionsObjectManagerMixin
 from apps.service_providers.exceptions import ServiceProviderConfigError
 from apps.service_providers.models import EmbeddingProviderModel
-from apps.teams.flags import Flags
 from apps.teams.models import BaseTeamModel
-from apps.teams.utils import flag_is_active_for_team, get_slug_for_team
+from apps.teams.utils import get_slug_for_team
 from apps.utils.conversions import bytes_to_megabytes
 from apps.utils.deletion import (
     get_related_experiment_versions_queryset,
@@ -368,7 +367,7 @@ class Collection(BaseTeamModel, VersionsMixin):
         )
 
     @transaction.atomic()
-    def create_new_version(self, save=True):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, save=True):  # ty: ignore[incompatible-method-override]
         """
         When a collection is indexed, we need to create a new vector store when we create a new version of it
         and upload the file versions to it.
@@ -514,8 +513,7 @@ class Collection(BaseTeamModel, VersionsMixin):
         """Build a contextualizer for this collection's indexing pipeline, or None.
 
         Returns None (unchanged indexing behaviour) unless contextual retrieval is
-        enabled, the feature flag is active for this collection's team, and a
-        compatible contextualizer provider+model pair is configured. On any failure
+        enabled and a compatible contextualizer provider+model pair is configured. On any failure
         it returns None (and logs) so indexing continues without contextualization
         rather than aborting.
         """
@@ -540,8 +538,6 @@ class Collection(BaseTeamModel, VersionsMixin):
                 },
             )
             return None
-        if not flag_is_active_for_team(self.team, Flags.CONTEXTUAL_RETRIEVAL.slug):
-            return None
         try:
             service = self.contextualizer_llm_provider.get_llm_service()
             chat_model = service.get_chat_model(self.contextualizer_llm_model.name)
@@ -560,17 +556,14 @@ class Collection(BaseTeamModel, VersionsMixin):
         Remote indexes are excluded: their chunks live at the provider, so there is no local
         `search_vector` to search lexically.
         """
-        if self.is_remote_index:
-            return False
-        return flag_is_active_for_team(self.team, Flags.HYBRID_SEARCH.slug)
+        return not self.is_remote_index
 
     @property
     def reranking_enabled(self) -> bool:
         """Whether the rerank stage will run for this collection.
 
-        Reranking uses the hybrid-search feature gate. Remote indexes are excluded for the same
-        reason they are excluded from hybrid search: their chunks live at the provider and never
-        reach a ranking stage OCS controls.
+        Remote indexes are excluded for the same reason they are excluded from hybrid search: their
+        chunks live at the provider and never reach a ranking stage OCS controls.
 
         An incomplete configuration reads as off rather than as an error: the stage cannot run
         without a provider and a model, and there is nothing for a search to do about it. The
@@ -578,16 +571,13 @@ class Collection(BaseTeamModel, VersionsMixin):
         credentials, an API error -- are the ones that log, in `get_reranker` and in
         `apps.documents.retrieval`.
 
-        Every check that can be answered from the instance comes before the flag lookup, and
-        `reranker_provider_id` is used rather than `reranker_provider` so none of them can reach
+        `reranker_provider_id` is used rather than `reranker_provider` so the answer never reaches
         the database. Callers rely on this: the chat search tools ask this question before
         formatting conversation context that the graph already loaded.
         """
         if self.is_remote_index:
             return False
-        if not self.reranker_provider_id or not self.rerank_model:
-            return False
-        return flag_is_active_for_team(self.team, Flags.HYBRID_SEARCH.slug)
+        return bool(self.reranker_provider_id and self.rerank_model)
 
     def get_reranker(self) -> Reranker | None:
         """Build a reranker for this collection's retrieval, or None to skip the stage.
@@ -767,11 +757,14 @@ class DocumentSource(BaseTeamModel, VersionsMixin):
         )
 
     def archive(self, delete_files=True) -> bool:
+        """Archive the source and release its auth provider, which is PROTECTed while referenced."""
         from apps.documents.tasks import (  # noqa: PLC0415 - circular: documents.tasks imports documents.models
             delete_document_source_task,
         )
 
-        super().archive()
+        self.is_archived = True
+        self.auth_provider = None
+        self.save(update_fields=["is_archived", "auth_provider"])
         if delete_files:
             delete_document_source_task.delay(self.id)
         return True

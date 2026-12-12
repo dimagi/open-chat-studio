@@ -204,7 +204,7 @@ class CustomActionOperation(BaseModel, VersionsMixin):
         return make_model_id(holder_id, self.custom_action_id, self.operation_id)
 
     @transaction.atomic()
-    def create_new_version(self, new_node=None, is_copy=False):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, new_node=None, is_copy=False):  # ty: ignore[lost-keyword-for-regular-parameter]
         if new_node is None:
             raise ValueError("new_node must be provided")
         new_instance = super().create_new_version(save=False, is_copy=is_copy)
