@@ -1,5 +1,7 @@
 """GET /api/v2/sessions/: incremental, team-scoped session sync (ADR-0072)."""
 
+import base64
+import json
 from datetime import timedelta
 
 import pytest
@@ -9,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.api.v2.sync.tests.utils import result_ids
 from apps.channels.models import ChannelPlatform
 from apps.experiments.models import ExperimentSession
 from apps.teams.backends import add_user_to_team
@@ -22,27 +25,12 @@ URL = reverse("api:v2:session-list")
 BASE = timezone.now() - timedelta(days=1)
 
 
-@pytest.fixture()
-def team():
-    return TeamWithUsersFactory.create()
-
-
-@pytest.fixture()
-def client(team):
-    return ApiTestClient(team.members.first(), team)
-
-
 def _session(team, minutes=0, **kwargs):
     """A session last updated ``minutes`` after BASE, well outside the settle window."""
     kwargs.setdefault("experiment", ExperimentFactory.create(team=team))
     session = ExperimentSessionFactory.create(team=team, **kwargs)
     ExperimentSession.objects.filter(pk=session.pk).update(updated_at=BASE + timedelta(minutes=minutes))
     return session
-
-
-def _ids(response):
-    assert response.status_code == 200, response.content
-    return [row["id"] for row in response.json()["results"]]
 
 
 @pytest.mark.django_db()
@@ -58,7 +46,7 @@ def test_returns_the_team_s_sessions_in_update_order(team, client):
 
     response = client.get(URL)
 
-    assert _ids(response) == [str(earlier.external_id), str(later.external_id)]
+    assert result_ids(response) == [str(earlier.external_id), str(later.external_id)]
     row = response.json()["results"][0]
     assert row == {
         "id": str(earlier.external_id),
@@ -114,7 +102,7 @@ def test_an_edited_session_comes_back_on_the_next_pull(team, client):
     edited.save()
     ExperimentSession.objects.filter(pk=edited.pk).update(updated_at=BASE + timedelta(minutes=3))
 
-    assert _ids(client.get(URL, {"cursor": cursor})) == [str(edited.external_id)]
+    assert result_ids(client.get(URL, {"cursor": cursor})) == [str(edited.external_id)]
 
 
 @pytest.mark.django_db()
@@ -127,7 +115,7 @@ def test_sessions_inside_the_settle_window_are_held_back(team, client):
     second = client.get(URL, {"cursor": first["cursor"]})
 
     assert [row["id"] for row in first["results"]] == [str(settled.external_id)]
-    assert _ids(second) == [str(fresh.external_id)]
+    assert result_ids(second) == [str(fresh.external_id)]
 
 
 @pytest.mark.django_db()
@@ -135,7 +123,7 @@ def test_chatbot_filter(team, client):
     wanted = _session(team)
     _session(team)
 
-    assert _ids(client.get(URL, {"chatbot": str(wanted.experiment.public_id)})) == [str(wanted.external_id)]
+    assert result_ids(client.get(URL, {"chatbot": str(wanted.experiment.public_id)})) == [str(wanted.external_id)]
 
 
 @pytest.mark.django_db()
@@ -145,7 +133,7 @@ def test_chatbot_filter_includes_sessions_on_its_versions(team, client):
     on_version = _session(team, minutes=1, experiment=chatbot.create_new_version(make_default=True))
     _session(team, minutes=2)
 
-    assert _ids(client.get(URL, {"chatbot": str(chatbot.public_id)})) == [
+    assert result_ids(client.get(URL, {"chatbot": str(chatbot.public_id)})) == [
         str(on_working.external_id),
         str(on_version.external_id),
     ]
@@ -165,7 +153,7 @@ def test_participant_filter(team, client):
     wanted = _session(team)
     _session(team)
 
-    assert _ids(client.get(URL, {"participant": str(wanted.participant.public_id)})) == [str(wanted.external_id)]
+    assert result_ids(client.get(URL, {"participant": str(wanted.participant.public_id)})) == [str(wanted.external_id)]
 
 
 @pytest.mark.django_db()
@@ -175,7 +163,7 @@ def test_platform_filter(team, client):
     ExperimentSession.objects.filter(pk=wanted.pk).update(platform=ChannelPlatform.WHATSAPP)
     ExperimentSession.objects.filter(pk=other.pk).update(platform=ChannelPlatform.TELEGRAM)
 
-    assert _ids(client.get(URL, {"platform": "whatsapp"})) == [str(wanted.external_id)]
+    assert result_ids(client.get(URL, {"platform": "whatsapp"})) == [str(wanted.external_id)]
 
 
 @pytest.mark.django_db()
@@ -188,7 +176,7 @@ def test_tags_filter_matches_any_and_lists_the_tags(team, client):
 
     response = client.get(URL, {"tags": ["billing", "refund"]})
 
-    assert _ids(response) == [str(tagged.external_id)]
+    assert result_ids(response) == [str(tagged.external_id)]
     assert response.json()["results"][0]["tags"] == ["billing"]
 
 
@@ -221,7 +209,7 @@ def test_machine_token_reads_only_the_chatbots_it_reaches(team, all_data):
     )
 
     expected = {str(listed.external_id), str(unlisted.external_id)} if all_data else {str(listed.external_id)}
-    assert set(_ids(client.get(URL))) == expected
+    assert set(result_ids(client.get(URL))) == expected
 
 
 @pytest.mark.django_db()
@@ -237,7 +225,7 @@ def test_machine_token_reads_sessions_on_a_version_of_an_allowed_chatbot(team, a
         allowed_chatbots=[chatbot if allowed else ExperimentFactory.create(team=team)],
     )
 
-    assert _ids(client.get(URL)) == ([str(session.external_id)] if allowed else [])
+    assert result_ids(client.get(URL)) == ([str(session.external_id)] if allowed else [])
 
 
 @pytest.mark.django_db()
@@ -257,13 +245,27 @@ def test_machine_token_keeps_reading_an_allowed_chatbot_after_it_is_archived(tea
 
     chatbot.archive()
 
-    assert _ids(client.get(URL)) == [str(first.external_id), str(second.external_id)]
-    assert _ids(client.get(URL, {"cursor": cursor})) == [str(second.external_id)]
+    assert result_ids(client.get(URL)) == [str(first.external_id), str(second.external_id)]
+    assert result_ids(client.get(URL, {"cursor": cursor})) == [str(second.external_id)]
 
 
 @pytest.mark.django_db()
 def test_invalid_cursor_is_a_400(client):
     assert client.get(URL, {"cursor": "not-a-cursor"}).status_code == 400
+
+
+@pytest.mark.django_db()
+def test_a_cursor_without_a_utc_offset_is_a_400(team, client):
+    _session(team)
+    _session(team, minutes=1)
+    keyset = json.loads(base64.b64decode(client.get(URL, {"limit": 1}).json()["cursor"]))
+    keyset["updated_at"] = "2020-01-01T00:00:00"
+    cursor = base64.b64encode(json.dumps(keyset).encode()).decode()
+
+    response = client.get(URL, {"limit": 1, "cursor": cursor})
+
+    assert response.status_code == 400
+    assert response.json() == ["Invalid pagination cursor."]
 
 
 @pytest.mark.django_db()

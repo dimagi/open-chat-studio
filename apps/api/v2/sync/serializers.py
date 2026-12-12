@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 from apps.api.serializers import FileSerializer
 from apps.channels.models import ChannelPlatform
-from apps.chat.models import ChatMessage, ChatMessageMetadataKeys, ChatMessageType
+from apps.chat.models import ChatMessage, ChatMessageMetadataKeys
 from apps.experiments.models import ExperimentSession
 
 MAX_LIMIT = 1000
@@ -50,7 +50,7 @@ class SessionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_tags(self, session) -> list[str]:
-        """Read from the tagged items the view attaches to each page."""
+        """Names of the tags on the session's chat."""
         return sorted(item.tag.name for item in session.chat.prefetched_tagged_items)
 
 
@@ -70,7 +70,7 @@ class MessageQuerySerializer(SyncQuerySerializer):
 
 class MessageSerializer(serializers.ModelSerializer):
     session_id = serializers.CharField(source="chat.experiment_session.external_id", read_only=True)
-    role = serializers.SerializerMethodField()
+    role = serializers.CharField(read_only=True)
     metadata = serializers.SerializerMethodField()
     tags = serializers.SerializerMethodField()
     attachments = FileSerializer(source="get_attached_files", many=True, read_only=True)
@@ -79,9 +79,6 @@ class MessageSerializer(serializers.ModelSerializer):
         model = ChatMessage
         fields = ["id", "session_id", "role", "content", "metadata", "tags", "attachments", "created_at", "updated_at"]
         read_only_fields = fields
-
-    def get_role(self, message) -> str:
-        return ChatMessageType(message.message_type).role
 
     def get_metadata(self, message) -> dict:
         internal = ChatMessageMetadataKeys.internal_keys()

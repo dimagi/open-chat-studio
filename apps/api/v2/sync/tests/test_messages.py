@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.api.v2.sync.tests.utils import result_ids
 from apps.chat.models import ChatMessage, ChatMessageType
 from apps.teams.backends import add_user_to_team
 from apps.utils.factories.annotations import TagFactory
@@ -23,16 +24,6 @@ URL = reverse("api:v2:message-list")
 BASE = timezone.now() - timedelta(days=1)
 
 
-@pytest.fixture()
-def team():
-    return TeamWithUsersFactory.create()
-
-
-@pytest.fixture()
-def client(team):
-    return ApiTestClient(team.members.first(), team)
-
-
 def _session(team):
     return ExperimentSessionFactory.create(team=team, experiment=ExperimentFactory.create(team=team))
 
@@ -43,11 +34,6 @@ def _message(session, minutes=0, **kwargs):
     message = ChatMessage.objects.create(chat=session.chat, content="hi", **kwargs)
     ChatMessage.objects.filter(pk=message.pk).update(updated_at=BASE + timedelta(minutes=minutes))
     return message
-
-
-def _ids(response):
-    assert response.status_code == 200, response.content
-    return [row["id"] for row in response.json()["results"]]
 
 
 @pytest.mark.django_db()
@@ -64,7 +50,7 @@ def test_returns_the_team_s_messages_with_internal_metadata_removed(team, client
 
     response = client.get(URL)
 
-    assert _ids(response) == [earlier.id, later.id]
+    assert result_ids(response) == [earlier.id, later.id]
     row = response.json()["results"][0]
     assert row == {
         "id": earlier.id,
@@ -99,7 +85,7 @@ def test_messages_inside_the_settle_window_are_held_back(team, client):
     settled = _message(session)
     ChatMessage.objects.create(chat=session.chat, content="just now", message_type=ChatMessageType.HUMAN)
 
-    assert _ids(client.get(URL)) == [settled.id]
+    assert result_ids(client.get(URL)) == [settled.id]
 
 
 @pytest.mark.django_db()
@@ -114,7 +100,7 @@ def test_filters(team, client, param):
         "participant": wanted_session.participant.public_id,
     }[param]
 
-    assert _ids(client.get(URL, {param: str(value)})) == [wanted.id]
+    assert result_ids(client.get(URL, {param: str(value)})) == [wanted.id]
 
 
 @pytest.mark.django_db()
@@ -125,7 +111,7 @@ def test_chatbot_filter_includes_messages_on_its_versions(team, client):
     on_version = _message(on_version_session, minutes=1)
     _message(_session(team), minutes=2)
 
-    assert _ids(client.get(URL, {"chatbot": str(chatbot.public_id)})) == [on_working.id, on_version.id]
+    assert result_ids(client.get(URL, {"chatbot": str(chatbot.public_id)})) == [on_working.id, on_version.id]
 
 
 @pytest.mark.django_db()
@@ -143,7 +129,7 @@ def test_machine_token_reads_only_the_chatbots_it_reaches(team, all_data):
         all_data=all_data,
     )
 
-    assert set(_ids(client.get(URL))) == ({listed.id, unlisted.id} if all_data else {listed.id})
+    assert set(result_ids(client.get(URL))) == ({listed.id, unlisted.id} if all_data else {listed.id})
 
 
 @pytest.mark.django_db()
@@ -160,7 +146,7 @@ def test_machine_token_reads_messages_on_a_version_of_an_allowed_chatbot(team, a
         allowed_chatbots=[chatbot if allowed else ExperimentFactory.create(team=team)],
     )
 
-    assert _ids(client.get(URL)) == ([message.id] if allowed else [])
+    assert result_ids(client.get(URL)) == ([message.id] if allowed else [])
 
 
 @pytest.mark.django_db()
@@ -180,8 +166,8 @@ def test_machine_token_keeps_reading_an_allowed_chatbot_after_it_is_archived(tea
 
     chatbot.archive()
 
-    assert _ids(client.get(URL)) == [first.id, second.id]
-    assert _ids(client.get(URL, {"cursor": cursor})) == [second.id]
+    assert result_ids(client.get(URL)) == [first.id, second.id]
+    assert result_ids(client.get(URL, {"cursor": cursor})) == [second.id]
 
 
 @pytest.mark.django_db()
