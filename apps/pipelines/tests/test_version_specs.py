@@ -86,6 +86,24 @@ def test_version_details_leave_a_param_the_type_does_not_declare_as_it_is():
 
 
 @pytest.mark.django_db()
+def test_reverting_a_node_moves_its_relations_back_to_the_working_records():
+    source_material, collection = SourceMaterialFactory.create(), CollectionFactory.create()
+    node = NodeFactory.create(
+        type="LLMResponseWithPrompt",
+        params={"source_material_id": str(source_material.id), "collection_index_ids": [str(collection.id)]},
+    )
+    version = NodeVersionSpec().publish(node, pipeline=PipelineFactory.create())
+    assert version.source_material_id == source_material.versions.get().id
+    node.update_from_params({"source_material_id": str(SourceMaterialFactory.create().id), "collection_index_ids": []})
+
+    node.revert_to_version(version)
+
+    node.refresh_from_db()
+    assert node.source_material_id == source_material.id
+    assert list(node.collection_indexes.all()) == [collection]
+
+
+@pytest.mark.django_db()
 def test_a_param_a_node_type_does_not_declare_travels_verbatim():
     """A removed or changed type can leave a versioned record on a node; it is neither pinned nor archived."""
     source_material = SourceMaterialFactory.create()

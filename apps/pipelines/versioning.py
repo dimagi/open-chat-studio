@@ -98,7 +98,8 @@ class NodeVersionSpec(VersionSpec):
 
     The relation columns are the record of what a node references and `params` holds only a mirror of
     them, so the clone's params are overlaid with the ids the working node's relations hold before the
-    members run, and `_settle_resources` moves the travelled ids back onto the relations after."""
+    members run, and `_settle_resources` moves the travelled ids back onto the relations after. A revert
+    does the same from the version's relations, mapped back to working records."""
 
     class Meta:
         model = "pipelines.Node"
@@ -152,6 +153,14 @@ class NodeVersionSpec(VersionSpec):
 
     def on_copy(self, working, copy, **options) -> None:
         self._settle_resources(working, copy)
+
+    def on_revert(self, working, version) -> None:
+        params = version.resource_params()
+        for member in version.node_type.versioned_param_specs:
+            member.map_back(version, params)
+        working.params = {**working.params, **params}
+        self._settle_resources(version, working)
+        working.save()
 
     @staticmethod
     def _settle_resources(working, clone) -> None:
