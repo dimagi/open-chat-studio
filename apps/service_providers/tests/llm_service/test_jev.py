@@ -138,6 +138,7 @@ def test_gives_up_after_one_retry(httpx_mock):
     [
         pytest.param("60", 5.0, id="capped"),
         pytest.param("soon", 1.0, id="unparseable"),
+        pytest.param("nan", 1.0, id="not-a-number"),
     ],
 )
 def test_the_retry_wait_is_bounded(httpx_mock, no_sleep, retry_after, expected):

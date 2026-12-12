@@ -123,6 +123,8 @@ def _retry_delay(response: httpx.Response) -> float:
         delay = float(response.headers.get("retry-after", RETRY_DELAY_SECONDS))
     except ValueError:
         delay = RETRY_DELAY_SECONDS
+    if not math.isfinite(delay):
+        delay = RETRY_DELAY_SECONDS
     return min(max(delay, 0.0), MAX_RETRY_DELAY_SECONDS)
 
 
