@@ -576,10 +576,6 @@ SPECTACULAR_SETTINGS = {
             "description": "List and retrieve chatbots (formerly 'experiments').",
         },
         {
-            "name": "Experiment Sessions",
-            "description": "Manage chatbot sessions including session state, and session tags.",
-        },
-        {
             "name": "Files",
             "description": "Download the content of files associated with chat messages.",
         },
@@ -600,10 +596,7 @@ SPECTACULAR_SETTINGS = {
         },
         {
             "name": "Sessions",
-            "description": (
-                "Pull a team's sessions and messages incrementally, so an external system can keep a copy "
-                "in sync without re-reading everything."
-            ),
+            "description": "Read and manage chatbot sessions, their state, tags and messages.",
         },
         {
             "name": "Source Material",
