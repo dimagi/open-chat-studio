@@ -68,6 +68,24 @@ def test_overwrite_needs_change_permission(client, source):
     assert copy.seed_message == "v1"
 
 
+@pytest.mark.django_db()
+def test_copy_needs_add_permission(client, source):
+    viewer = UserFactory()
+    MembershipFactory.create(user=viewer, team=source.team)
+    viewer.user_permissions.add(Permission.objects.get(codename="view_experiment"))
+    client.force_login(viewer)
+
+    response = client.post(_copy_url(source), {"new_name": "Test bot"})
+
+    assert response.status_code == 403
+    assert not Experiment.objects.filter(name="Test bot").exists()
+
+
+@pytest.mark.django_db()
+def test_copy_is_post_only(client, member, source):
+    assert client.get(_copy_url(source)).status_code == 405
+
+
 @pytest.mark.parametrize(
     "make_target",
     [

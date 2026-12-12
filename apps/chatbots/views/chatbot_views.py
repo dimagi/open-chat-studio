@@ -972,23 +972,23 @@ def _chatbot_chat_ui(request):
     )
 
 
+@require_POST
 @login_and_team_required
 def copy_chatbot(request, team_slug, *args, **kwargs):
-    if request.method == "POST":
-        experiment = get_object_or_404(Experiment.objects.get_all(), id=kwargs["pk"], team=request.team)
-        form = CopyChatbotForm(experiment, request.POST)
-        if form.is_valid():
-            if copy := form.cleaned_data["overwrite"]:
-                return _overwrite_copy(request, team_slug, copy)
-            new_name = form.cleaned_data["new_name"]
-            new_experiment = experiment.create_new_version(make_default=False, is_copy=True, name=new_name)
-            # create default version for copied chatbot
-            start_version_creation(new_experiment, make_default=True)
-            return redirect("chatbots:single_chatbot_home", team_slug=team_slug, experiment_id=new_experiment.id)
-        messages.error(request, "The chatbot was not copied. Enter a new name or choose a copy to overwrite.")
-        return redirect("chatbots:single_chatbot_home", team_slug=team_slug, experiment_id=experiment.id)
-    experiment_id = kwargs["pk"]
-    return single_chatbot_home(request, team_slug, experiment_id)
+    experiment = get_object_or_404(Experiment.objects.get_all(), id=kwargs["pk"], team=request.team)
+    form = CopyChatbotForm(experiment, request.POST)
+    if form.is_valid():
+        if copy := form.cleaned_data["overwrite"]:
+            return _overwrite_copy(request, team_slug, copy)
+        if not request.user.has_perm("experiments.add_experiment"):
+            raise PermissionDenied("You do not have permission to create a chatbot.")
+        new_name = form.cleaned_data["new_name"]
+        new_experiment = experiment.create_new_version(make_default=False, is_copy=True, name=new_name)
+        # create default version for copied chatbot
+        start_version_creation(new_experiment, make_default=True)
+        return redirect("chatbots:single_chatbot_home", team_slug=team_slug, experiment_id=new_experiment.id)
+    messages.error(request, "The chatbot was not copied. Enter a new name or choose a copy to overwrite.")
+    return redirect("chatbots:single_chatbot_home", team_slug=team_slug, experiment_id=experiment.id)
 
 
 def _overwrite_copy(request, team_slug: str, copy: Experiment):
