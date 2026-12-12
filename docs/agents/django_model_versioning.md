@@ -7,8 +7,9 @@ A versioned model declares how it travels between its working row and its versio
 declaration, and `manage.py check` reports a declaration that does not match the model. The main
 entry point is `apps.experiments.Experiment.create_new_version`, whose spec is
 `ExperimentVersionSpec` in `apps/experiments/versioning.py` with the source material and consent form
-specs; each other app keeps its specs in its own `versioning.py` (`apps/pipelines`, `apps/events`,
-`apps/custom_actions`), bound from the app's `ready()`. The document models are not on
+specs; each other app keeps its specs in its own `versioning.py`. A spec is registered when its
+module is imported: `apps/pipelines/models.py` imports the pipeline specs, and `apps/events` and
+`apps/custom_actions` import theirs from the app's `ready()`. The document models are not on
 specs yet: `Collection` overrides `create_new_version` (a field added to it has to be handled in that
 override until the model is moved), and `DocumentSource`, `File` and `FileChunkEmbedding` fall back to
 the base row clone in `VersionsMixin`, which copies every column. A node param that

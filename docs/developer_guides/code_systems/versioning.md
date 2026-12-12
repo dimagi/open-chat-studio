@@ -78,6 +78,10 @@ operations are generated from it. To version a model:
     - `Meta.regenerated_fields` gives an identity field a fresh value on the clone before its first
       save, which is how a `unique=True` column such as `public_id` survives cloning. Every name in
       it has to be in `identity_fields` too.
+    - `Meta.owner_field` names the foreign key to the record a row belongs to (a trigger's
+      `experiment`, a custom action operation's `node`). A new row of that model is then made only
+      under an owner: `publish`, `copy` and `restore` raise unless `attach` sets the field, which an
+      `OwnedSet` does for each child it carries.
     - A `Reference` member declares how a foreign key to another versioned model travels on publish
       (its `Strategy`), whether the target is `owned` (so a copy copies it and a revert resets it in
       place), and what it `provides` to members declared after it. A `PRIVATE_CLONE` target (a
@@ -85,7 +89,7 @@ operations are generated from it. To version a model:
       references are pinned on publish and mapped back on revert; a reference on a one-to-one field
       runs before the clone's first save, since the insert has to hold the new target. An `OwnedSet`
       member carries the rows a reverse foreign key reaches: each travels by its own spec under the
-      row being made, and a revert archives the working rows and restores the version's as new
+      row being made, and a revert archives every working row and restores the version's as new
       working rows (`restore`). A `ParamReference` member is an id under a key of a JSON field
       (`source_material_id` in a node's params), with the FK column that holds the same reference (or
       `mirrored=False` when there is none) and an `Archiving` policy for when a version holding it is
@@ -98,8 +102,9 @@ operations are generated from it. To version a model:
     - Four hooks are the only place model-specific imperative code remains. `on_clone(working, clone,
       **options)` runs on the clone before its first save (a parent to set, a key to rename);
       `on_publish(working, version, **options)` and `on_copy(working, copy, **options)` run after the
-      members and before the snapshot's final save; `on_revert(working, version)` runs after the
-      working row and its members are written. `**options` are what the spec's `publish` or `copy`
+      members and before the snapshot's final save, which is skipped when no member or hook
+      changed a column since the insert; `on_revert(working, version)` runs after the working row
+      and its members are written, on a revert and on a `restore`. `**options` are what the spec's `publish` or `copy`
       was called with: the mixin's `create_new_version()` passes none, so a model that takes options
       keeps a wrapper that forwards them (`Experiment.create_new_version(version_description=...,
       make_default=..., name=...)`). A spec may also narrow `members_for(row)`, as `Node`'s does to
