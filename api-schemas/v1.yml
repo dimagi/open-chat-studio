@@ -800,7 +800,7 @@ paths:
           type: string
         description: Experiment versions (comma separated) to filter sessions by
       tags:
-      - Experiment Sessions
+      - Sessions
       security:
       - OAuth2:
         - sessions:read
@@ -817,7 +817,7 @@ paths:
       operationId: session_create
       summary: Create Chatbot Session
       tags:
-      - Experiment Sessions
+      - Sessions
       requestBody:
         content:
           application/json:
@@ -858,7 +858,7 @@ paths:
         description: ID of the session
         required: true
       tags:
-      - Experiment Sessions
+      - Sessions
       security:
       - OAuth2:
         - sessions:read
@@ -883,7 +883,7 @@ paths:
         description: ID of the session
         required: true
       tags:
-      - Experiment Sessions
+      - Sessions
       security:
       - OAuth2:
         - sessions:write
@@ -906,7 +906,7 @@ paths:
         description: ID of the session
         required: true
       tags:
-      - Experiment Sessions
+      - Sessions
       requestBody:
         content:
           application/json:
@@ -937,7 +937,7 @@ paths:
         description: ID of the session
         required: true
       tags:
-      - Experiment Sessions
+      - Sessions
       security:
       - OAuth2:
         - sessions:write
@@ -962,7 +962,7 @@ paths:
         description: ID of the session
         required: true
       tags:
-      - Experiment Sessions
+      - Sessions
       requestBody:
         content:
           application/json:
@@ -1307,6 +1307,7 @@ components:
           type: string
         size:
           type: integer
+          nullable: true
         content_url:
           type: string
           format: uri
@@ -1868,6 +1869,7 @@ components:
           type: string
         size:
           type: integer
+          nullable: true
         content_url:
           type: string
           format: uri
@@ -2376,14 +2378,14 @@ tags:
     chatbots into external systems.\n            "
 - name: Experiments
   description: List and retrieve chatbots (formerly 'experiments').
-- name: Experiment Sessions
-  description: Manage chatbot sessions including session state, and session tags.
 - name: Files
   description: Download the content of files associated with chat messages.
 - name: OpenAI
   description: OpenAI-compatible endpoints for interacting with chatbots.
 - name: Participants
   description: Manage participants, their data, and their schedules.
+- name: Sessions
+  description: Read and manage chatbot sessions, their state, tags and messages.
 externalDocs:
   url: https://docs.openchatstudio.com/api/
   description: API Guides
