@@ -234,7 +234,9 @@ class TestTheResponseEnvelope:
 #: of nodes -- without them each node would read the table itself.
 #: One is ``deprecated_models``, a single statement for the whole graph that does not move with the
 #: number of nodes.
-QUERIES_UNDER_THE_LOCK = 24
+#: Two read the LLM provider's type, once per validation, so a decision-only provider paired with a
+#: chat model is refused. They move with the number of distinct providers, not nodes.
+QUERIES_UNDER_THE_LOCK = 26
 
 
 #: How many statements a wire may run while it holds the pipeline row, on this test's own graph.
@@ -244,18 +246,19 @@ QUERIES_UNDER_THE_LOCK = 24
 #: amount per node.
 #:
 #: Restoring the node reconcile this endpoint does not need costs a flat 7 statements at any graph
-#: size, so a failure at 15 is that revert. Extra LLM nodes on the fixture graph cost nothing:
-#: ``pipeline_state`` validates them against provider models fetched in one query. Raising it
+#: size, so a failure at 16 is that revert. Extra LLM nodes on the fixture graph cost nothing:
+#: ``pipeline_state`` validates them against provider models fetched in one query, reading each
+#: provider's type once. Raising it
 #: deliberately is a decision about how long the row is held: say in the commit what the extra
 #: statements buy.
-WIRE_QUERIES_UNDER_THE_LOCK = 8
+WIRE_QUERIES_UNDER_THE_LOCK = 9
 
 
 @pytest.mark.django_db()
 def test_wiring_does_not_reconcile_the_node_rows(client, chatbot, llm, start_node, end_node):
     """An edge-only diff cannot change a node row, so ``_persist`` skips the reconcile -- and with
     it the rebuild that would have discarded the ``node_set`` prefetch the locked read just paid for.
-    The absolute count is what pins that: reverting the skip takes it from 8 to 15, while a
+    The absolute count is what pins that: reverting the skip takes it from 9 to 16, while a
     comparison against the node path would not, wiring being cheaper either way.
     """
     node_id = add_llm_node(client, chatbot, llm)

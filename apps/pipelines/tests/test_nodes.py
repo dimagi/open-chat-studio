@@ -115,8 +115,11 @@ class HistoryNodeStub(HistoryMixin):
 
 @pytest.fixture(autouse=True)
 def mock_llm_provider_model():
-    # Mock ORMRepository.get_llm_provider_model for all tests
-    with patch("apps.pipelines.repository.ORMRepository.get_llm_provider_model") as get_llm_provider_model:
+    # Mock the model and provider lookups node validation makes, for all tests
+    with (
+        patch("apps.pipelines.repository.ORMRepository.get_llm_provider_model") as get_llm_provider_model,
+        patch("apps.pipelines.nodes.mixins.get_llm_provider_type", return_value="openai"),
+    ):
         get_llm_provider_model.return_value = Mock(name="non-existing-model", max_token_limit=1000, deprecated=False)
         yield get_llm_provider_model
 
@@ -154,7 +157,9 @@ class TestHistoryMixin:
         result = node.get_history()
 
         assert result == ["session-history"]
-        mock_repo.get_session_messages.assert_called_once_with(node.get_history_mode(), exclude_message_id=None)
+        mock_repo.get_session_messages.assert_called_once_with(
+            node.get_history_mode(), exclude_message_id=None, limit=None
+        )
         mock_repo.get_pipeline_chat_history.assert_not_called()
 
     def test_get_history_uses_pipeline_history_when_configured(self, history_node_factory):
@@ -168,7 +173,7 @@ class TestHistoryMixin:
 
         assert result == ["node-history"]
         mock_repo.get_pipeline_chat_history.assert_called_once_with(PipelineChatHistoryTypes.NODE, node.node_id)
-        mock_history.get_langchain_messages_until_marker.assert_called_once_with(node.get_history_mode())
+        mock_history.get_langchain_messages_until_marker.assert_called_once_with(node.get_history_mode(), limit=None)
         mock_repo.get_session_messages.assert_not_called()
 
     def test_store_compression_checkpoint_global(self, history_node_factory):
