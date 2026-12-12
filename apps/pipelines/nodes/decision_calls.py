@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 # These bounds keep the conversation well inside a decision model's context; Jev reads at most 64k tokens.
 HISTORY_LIMIT = 20
 MESSAGE_CHARACTER_LIMIT = 2000
+INPUT_CHARACTER_LIMIT = 16000
 
 
 def ask_decisions(
@@ -50,17 +51,17 @@ def ask_decisions(
 
 
 def build_state(node: "RouterNode", context: "NodeContext") -> dict:
-    """What the model is asked about: the input, the history the node is configured to see, and the session's data."""
+    """What the model is asked about: the input and the history the node is configured to see.
+
+    Participant data and session state reach the model only through the node's prompt, where the prompt
+    references them."""
     if context.session:
         history = node.get_history(exclude_message_id=context.input_message_id, limit=_history_limit(node))
     else:
         history = []
     return {
-        "input": context.input,
+        "input": context.input[:INPUT_CHARACTER_LIMIT],
         "history": [_history_entry(message) for message in history],
-        "participant_data": context.state.participant_data or {},
-        "session_state": context.state.session_state or {},
-        "temp_state": context.state.temp or {},
     }
 
 

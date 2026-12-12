@@ -13,7 +13,7 @@ from apps.cost_tracking.models import Confidence, ServiceKind
 from apps.pipelines.models import PipelineChatMessages
 from apps.pipelines.nodes.base import PipelineState
 from apps.pipelines.nodes.context import NodeContext
-from apps.pipelines.nodes.decision_calls import HISTORY_LIMIT
+from apps.pipelines.nodes.decision_calls import HISTORY_LIMIT, INPUT_CHARACTER_LIMIT
 from apps.pipelines.nodes.nodes import (
     ExtractParticipantData,
     ExtractStructuredData,
@@ -167,22 +167,33 @@ class TestRequest:
         instructions = _sent(httpx_mock)["questions"]["route"]["instructions"]
         assert instructions == "Pick for pro.\nThe default routing destination is: BILLING"
 
-    def test_state_carries_the_conversation(self, httpx_mock, jev_ids, session):
+    def test_state_carries_only_the_conversation(self, httpx_mock, jev_ids, session):
+        """Participant data and session state reach Jev only through the prompt, as they reach an LLM."""
         httpx_mock.add_response(url=URL, json=_answer())
         router = _router(jev_ids, session)
         router.save_history("Hi there", "SUPPORT")
 
-        _route(router, session, participant_data={"name": "Ada", "score": float("nan")})
+        _route(router, session, participant_data={"name": "Ada"})
 
-        state = _sent(httpx_mock)["state"]
-        assert state["input"] == "I was charged twice"
-        assert state["history"] == [
-            {"role": "human", "content": "Hi there"},
-            {"role": "ai", "content": "SUPPORT"},
-        ]
-        assert state["participant_data"] == {"name": "Ada", "score": None}
-        assert state["session_state"] == {"plan": "pro"}
-        assert state["temp_state"] == {"user_input": "I was charged twice"}
+        assert _sent(httpx_mock)["state"] == {
+            "input": "I was charged twice",
+            "history": [
+                {"role": "human", "content": "Hi there"},
+                {"role": "ai", "content": "SUPPORT"},
+            ],
+        }
+
+    def test_a_long_input_is_cut_to_the_input_limit(self, httpx_mock, jev_ids, session):
+        httpx_mock.add_response(url=URL, json=_answer())
+        router = _router(jev_ids, session)
+        state = PipelineState(
+            messages=["x" * (INPUT_CHARACTER_LIMIT + 1)], last_node_input="x" * (INPUT_CHARACTER_LIMIT + 1)
+        )
+
+        router._config = {}
+        router._process_conditional(NodeContext(state))
+
+        assert _sent(httpx_mock)["state"]["input"] == "x" * INPUT_CHARACTER_LIMIT
 
     def test_history_is_bounded_to_the_most_recent_messages(self, httpx_mock, jev_ids, session):
         httpx_mock.add_response(url=URL, json=_answer())
