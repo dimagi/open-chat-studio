@@ -8,6 +8,8 @@ from apps.teams.models import Team
 class Command(IdempotentCommand):
     help = "Notify teams about deprecated LLM models and recommended replacements"
     migration_name = "notify_deprecated_models"
+    # The sync marks models deprecated and seeds replacement models.
+    deferred_run_after = ("sync_llm_models",)
     disable_audit = True
 
     def perform_migration(self, dry_run=False):

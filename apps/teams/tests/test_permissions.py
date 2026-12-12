@@ -38,7 +38,7 @@ IGNORE_APPS = {
     "anymail",
     "mfa",  # allauth.mfa app label
     "api",
-    "analysis",  # TODO: delete once the app is completely removed
+    "analysis",  # retired feature, historical migrations only
     "audit",
     "auth",
     "cache",  # heath_check.cache

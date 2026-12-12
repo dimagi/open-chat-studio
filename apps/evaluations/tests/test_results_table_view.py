@@ -23,34 +23,27 @@ from apps.utils.factories.evaluations import (
 from apps.utils.factories.experiment import ExperimentSessionFactory
 
 
-def _sentiment_result(run, evaluator, *, sentiment):
+def _evaluator_result(run, evaluator, result, *, context=None, generated_response="hi"):
     output = EvaluatorResult(
         message={
             "input": {"content": "hi", "role": "human"},
             "output": {"content": "hi", "role": "ai"},
-            "context": {},
+            "context": context or {},
             "history": [],
             "metadata": {},
         },
-        result={"sentiment": sentiment},
-        generated_response="hi",
+        result=result,
+        generated_response=generated_response,
     ).model_dump()
     return EvaluationResultFactory.create(output=output, team=run.team, run=run, evaluator=evaluator)
+
+
+def _sentiment_result(run, evaluator, *, sentiment):
+    return _evaluator_result(run, evaluator, {"sentiment": sentiment})
 
 
 def _acceptability_result(run, evaluator, *, acceptable):
-    output = EvaluatorResult(
-        message={
-            "input": {"content": "hi", "role": "human"},
-            "output": {"content": "hi", "role": "ai"},
-            "context": {},
-            "history": [],
-            "metadata": {},
-        },
-        result={"acceptability": "Acceptable" if acceptable else "Unacceptable"},
-        generated_response="hi",
-    ).model_dump()
-    return EvaluationResultFactory.create(output=output, team=run.team, run=run, evaluator=evaluator)
+    return _evaluator_result(run, evaluator, {"acceptability": "Acceptable" if acceptable else "Unacceptable"})
 
 
 class TestBuildResultFilterPills:
@@ -216,9 +209,9 @@ class TestResultsTableFilteringAndBadges:
 
 @pytest.mark.django_db()
 class TestResultsTableCuratedColumns:
-    """The results table shows a fixed set of columns - #, Dataset Input, Generated
-    Response, one per evaluator output field, and Cost - not the full grab-bag of
-    context/tag/session-link columns build_evaluation_table_data also produces.
+    """For an evaluator whose reads cannot be worked out, the results table shows #, Dataset
+    Input, Generated Response, one column per evaluator output field, and Cost - not the
+    full grab-bag of context/tag/session-link columns build_evaluation_table_data also produces.
     """
 
     def test_dataset_output_and_session_links_are_not_columns(self, client, team_with_users):
@@ -315,8 +308,8 @@ class TestResultsTableCuratedColumns:
 @pytest.mark.django_db()
 class TestResultsTableSessionMode:
     """A session-mode dataset's results table swaps Dataset Input/Generated Response for
-    a Links column (Session/Message) and a session-history preview - there's no single
-    message to show input/output/generated-response for.
+    a Links column (Session/Message) and an opt-in session-history preview - there's no
+    single message to show input/output/generated-response for.
     """
 
     def _build_session_mode_run(self, team):
@@ -348,7 +341,7 @@ class TestResultsTableSessionMode:
         EvaluationResultFactory.create(output=output, team=team, run=run, evaluator=evaluator, message=message)
         return session, run, config
 
-    def test_column_set_swaps_message_columns_for_links_and_preview(self, client, team_with_users):
+    def test_column_set_swaps_message_columns_for_links(self, client, team_with_users):
         _session, run, config = self._build_session_mode_run(team_with_users)
         client.force_login(team_with_users.members.first())
 
@@ -359,7 +352,6 @@ class TestResultsTableSessionMode:
         assert column_names == [
             "#",
             "Links",
-            "Session Preview",
             f"score ({config.evaluators.first().name})",
             f"sentiment ({config.evaluators.first().name})",
             "Cost",
@@ -397,12 +389,138 @@ class TestResultsTableSessionMode:
 
         assert 'onclick="event.stopPropagation()"' in content
 
-    def test_preview_shows_session_history(self, client, team_with_users):
+    @pytest.mark.parametrize(
+        "prompt",
+        [
+            pytest.param("{full_history}", id="prompt-reads-history"),
+            pytest.param(None, id="reads-unknown"),
+        ],
+    )
+    def test_preview_is_hidden_by_default(self, client, team_with_users, prompt):
         _session, run, config = self._build_session_mode_run(team_with_users)
+        if prompt:
+            evaluator = config.evaluators.first()
+            evaluator.params = {**evaluator.params, "prompt": prompt}
+            evaluator.save()
         client.force_login(team_with_users.members.first())
 
         url = reverse("evaluations:evaluation_results_table", args=[team_with_users.slug, config.id, run.id])
         response = client.get(url)
 
+        assert "Session Preview" not in list(response.context["table"].columns.columns)
+        assert "Session Preview" in [option.key for option in response.context["column_options"]]
+
+    def test_preview_shows_session_history_when_chosen(self, client, team_with_users):
+        _session, run, config = self._build_session_mode_run(team_with_users)
+        client.force_login(team_with_users.members.first())
+
+        url = reverse("evaluations:evaluation_results_table", args=[team_with_users.slug, config.id, run.id])
+        response = client.get(f"{url}?show=Session+Preview")
+
         assert "user: hi there" in response.content.decode()
         assert "assistant: hello!" in response.content.decode()
+
+
+@pytest.mark.django_db()
+class TestResultsTableColumnChoice:
+    """Message-data columns default to what the evaluators read; `show`/`hide` override that."""
+
+    def _get(self, client, team, prompt, *, context=None, generated_response="hi", query=""):
+        evaluator = EvaluatorFactory.create(team=team, name="Judge")
+        evaluator.params = {**evaluator.params, "prompt": prompt}
+        evaluator.save()
+        config = EvaluationConfigFactory.create(team=team, evaluators=[evaluator])
+        run = EvaluationRunFactory.create(team=team, config=config, evaluator_ids=[evaluator.id])
+        _evaluator_result(
+            run,
+            evaluator,
+            {"sentiment": "positive", "score": 5},
+            context=context,
+            generated_response=generated_response,
+        )
+        client.force_login(team.members.first())
+        url = reverse("evaluations:evaluation_results_table", args=[team.slug, config.id, run.id])
+        return client.get(f"{url}{query}")
+
+    def test_defaults_follow_prompt_variables(self, client, team_with_users):
+        response = self._get(client, team_with_users, "Compare {output.content} with {generated_response}")
+
+        assert list(response.context["table"].columns.columns) == [
+            "#",
+            "Dataset Output",
+            "Generated Response",
+            "score (Judge)",
+            "sentiment (Judge)",
+            "Cost",
+        ]
+
+    def test_unused_columns_are_offered_but_hidden(self, client, team_with_users):
+        response = self._get(client, team_with_users, "{generated_response} {context.topic}", context={"topic": "t"})
+
+        options = {option.key: option.visible for option in response.context["column_options"]}
+        assert options == {
+            "Dataset Input": False,
+            "Dataset Output": False,
+            "Generated Response": True,
+            "topic": True,
+            "sentiment (Judge)": True,
+            "score (Judge)": True,
+            "Cost": True,
+        }
+
+    def test_referenced_context_key_is_a_column(self, client, team_with_users):
+        response = self._get(client, team_with_users, "{context.topic}", context={"topic": "billing", "other": "x"})
+
+        columns = list(response.context["table"].columns.columns)
+        assert "topic" in columns
+        assert "other" not in columns
+        assert response.context["table"].columns["topic"].header == "context.topic"
+
+    def test_show_and_hide_override_the_defaults(self, client, team_with_users):
+        response = self._get(
+            client,
+            team_with_users,
+            "{generated_response}",
+            query="?show=Dataset+Input&hide=Generated+Response&hide=Cost",
+        )
+
+        assert list(response.context["table"].columns.columns) == [
+            "#",
+            "Dataset Input",
+            "score (Judge)",
+            "sentiment (Judge)",
+        ]
+
+    def test_picker_keeps_the_filter_but_not_the_page(self, client, team_with_users):
+        response = self._get(
+            client,
+            team_with_users,
+            "{generated_response}",
+            query="?filter_field=sentiment+%28Judge%29&filter_value=positive&page=1&hide=Cost",
+        )
+
+        assert response.context["column_picker_params"] == ("filter_field=sentiment+%28Judge%29&filter_value=positive")
+
+    def test_whole_context_read_shows_every_context_key(self, client, team_with_users):
+        response = self._get(client, team_with_users, "{context}", context={"topic": "billing", "locale": "en"})
+
+        columns = list(response.context["table"].columns.columns)
+        assert "topic" in columns
+        assert "locale" in columns
+
+    def test_read_column_is_offered_even_when_every_value_is_empty(self, client, team_with_users):
+        response = self._get(client, team_with_users, "{generated_response}", generated_response="")
+
+        assert "Generated Response" in list(response.context["table"].columns.columns)
+
+    def test_all_pill_keeps_column_overrides(self, client, team_with_users):
+        response = self._get(
+            client,
+            team_with_users,
+            "{generated_response}",
+            query="?filter_field=sentiment+%28Judge%29&filter_value=positive&hide=Cost",
+        )
+
+        all_pill = response.context["filter_pills"][0]
+        assert all_pill.label == "All"
+        assert 'hx-get="' + response.request["PATH_INFO"] + '?hide=Cost"' in response.content.decode()

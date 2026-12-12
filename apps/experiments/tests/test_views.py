@@ -4,6 +4,7 @@ from unittest import mock
 
 import jwt
 import pytest
+from django.contrib.auth.models import Group, Permission
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 from django.test import Client, override_settings
@@ -32,7 +33,7 @@ from apps.utils.factories.experiment import (
 )
 from apps.utils.factories.pipelines import NodeFactory, PipelineFactory
 from apps.utils.factories.service_provider_factories import LlmProviderFactory, LlmProviderModelFactory
-from apps.utils.factories.team import TeamWithUsersFactory, UserFactory
+from apps.utils.factories.team import MembershipFactory, TeamWithUsersFactory, UserFactory
 from apps.utils.prompt import get_root_var, validate_prompt_variables
 
 
@@ -711,7 +712,7 @@ def test_generate_chat_export_enqueues_serializable_query_params(delay_mock, exp
             ["message_id", "message_content", "participant_data"],
             id="selected_columns",
         ),
-        pytest.param({}, None, id="no_columns_field_means_all"),
+        pytest.param({}, [column.key for column in EXPORT_COLUMNS], id="no_columns_field_means_all"),
     ],
 )
 def test_generate_chat_export_passes_selected_columns(delay_mock, post_data, expected_columns, experiment, client):
@@ -727,6 +728,47 @@ def test_generate_chat_export_passes_selected_columns(delay_mock, post_data, exp
 
     assert response.status_code == 200
     assert delay_mock.call_args.kwargs["columns"] == expected_columns
+
+
+def _member_who_can_only_export(team):
+    """A team member whose only permission is downloading chats."""
+    group = Group.objects.create(name="Chat exporter")
+    group.permissions.add(Permission.objects.get(content_type__app_label="experiments", codename="download_chats"))
+    return MembershipFactory.create(team=team, groups=[group]).user
+
+
+@pytest.mark.django_db()
+@mock.patch("apps.experiments.views.experiment.async_export_chat.delay")
+@pytest.mark.parametrize(
+    ("can_view_queues", "expected_query"),
+    [
+        pytest.param(
+            True,
+            "f_participant=alice&op_participant=equals&f_annotation_queue=none&op_annotation_queue=any+of",
+            id="can-view-queues",
+        ),
+        pytest.param(False, "f_participant=alice&op_participant=equals", id="cannot-view-queues"),
+    ],
+)
+def test_generate_chat_export_drops_filters_the_user_cannot_use(
+    delay_mock, can_view_queues, expected_query, experiment, client
+):
+    delay_mock.return_value = "task-123"
+    team = experiment.team
+    client.force_login(team.members.first() if can_view_queues else _member_who_can_only_export(team))
+    current_url = (
+        "https://example.com/sessions?f_participant=alice&op_participant=equals"
+        "&f_annotation_queue=none&op_annotation_queue=any+of"
+    )
+
+    response = client.post(
+        reverse("experiments:generate_chat_export", args=[team.slug, experiment.id]),
+        HTTP_HX_REQUEST="true",
+        HTTP_HX_CURRENT_URL=current_url,
+    )
+
+    assert response.status_code == 200
+    assert delay_mock.call_args.kwargs["query_params"] == expected_query
 
 
 @pytest.mark.django_db()

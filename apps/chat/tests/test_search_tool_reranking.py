@@ -2,7 +2,6 @@ from unittest import mock
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
-from waffle.testutils import override_flag
 
 from apps.chat.agent.tools import (
     RERANK_CONTEXT_MESSAGE_COUNT,
@@ -13,8 +12,6 @@ from apps.chat.agent.tools import (
 from apps.service_providers.models import LlmProviderTypes
 from apps.utils.factories.documents import CollectionFactory
 from apps.utils.factories.service_provider_factories import LlmProviderFactory
-
-HYBRID_SEARCH_FLAG = "flag_hybrid_search"
 
 
 @pytest.mark.django_db()
@@ -30,24 +27,16 @@ class TestRerankConversationContext:
             ),
         )
 
-    def test_returns_no_context_when_reranking_is_inactive(self, team):
-        collection = CollectionFactory.create(team=team)
-        graph_state = {"messages": [HumanMessage("hello")]}
-
-        assert _recent_conversation_context(collection, graph_state) is None
-
     def test_returns_no_context_when_reranking_is_unconfigured(self, team):
         collection = CollectionFactory.create(team=team, reranker_provider=None)
         graph_state = {"messages": [HumanMessage("hello")]}
 
-        with override_flag(HYBRID_SEARCH_FLAG, active=True):
-            assert _recent_conversation_context(collection, graph_state) is None
+        assert _recent_conversation_context(collection, graph_state) is None
 
     def test_returns_no_context_without_messages(self, team):
         collection = self._rerankable_collection(team)
 
-        with override_flag(HYBRID_SEARCH_FLAG, active=True):
-            assert _recent_conversation_context(collection, {}) is None
+        assert _recent_conversation_context(collection, {}) is None
 
     def test_returns_the_recent_turns_oldest_first(self, team):
         collection = self._rerankable_collection(team)
@@ -59,8 +48,7 @@ class TestRerankConversationContext:
             ]
         }
 
-        with override_flag(HYBRID_SEARCH_FLAG, active=True):
-            context = _recent_conversation_context(collection, graph_state)
+        context = _recent_conversation_context(collection, graph_state)
 
         assert context == (
             "user: tell me about the permit\nassistant: which permit do you mean?\nuser: the building one"
@@ -75,8 +63,7 @@ class TestRerankConversationContext:
             "messages": [HumanMessage(f"turn {index}") for index in range(RERANK_CONTEXT_MESSAGE_COUNT + overflow)]
         }
 
-        with override_flag(HYBRID_SEARCH_FLAG, active=True):
-            context = _recent_conversation_context(collection, graph_state)
+        context = _recent_conversation_context(collection, graph_state)
 
         assert context is not None
         turns = context.splitlines()
@@ -95,8 +82,7 @@ class TestRerankConversationContext:
             ]
         }
 
-        with override_flag(HYBRID_SEARCH_FLAG, active=True):
-            context = _recent_conversation_context(collection, graph_state)
+        context = _recent_conversation_context(collection, graph_state)
 
         assert context == "user: the building one"
 
@@ -106,8 +92,7 @@ class TestRerankConversationContext:
         search_config = SearchToolConfig(index_id=collection.id, max_results=2)
 
         with mock.patch("apps.chat.agent.tools.search_collection", return_value=[]) as search:
-            with override_flag(HYBRID_SEARCH_FLAG, active=True):
-                SearchIndexTool(search_config=search_config).action(query="how much", graph_state=graph_state)
+            SearchIndexTool(search_config=search_config).action(query="how much", graph_state=graph_state)
 
         assert search.call_args.kwargs["context"] == "user: tell me about the permit"
 
@@ -117,7 +102,6 @@ class TestRerankConversationContext:
         search_config = SearchToolConfig(index_id=collection.id, max_results=2)
 
         with mock.patch("apps.chat.agent.tools.search_collection", return_value=[]) as search:
-            with override_flag(HYBRID_SEARCH_FLAG, active=False):
-                SearchIndexTool(search_config=search_config).action(query="how much", graph_state=graph_state)
+            SearchIndexTool(search_config=search_config).action(query="how much", graph_state=graph_state)
 
         assert search.call_args.kwargs["context"] is None

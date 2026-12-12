@@ -148,6 +148,7 @@ nav:
       - 0070 Client-credentials applications may reach all chatbots: adr/0070-client-credentials-applications-may-reach-all-chatbots.md
       - 0071 Build shared template components with django-cotton: adr/0071-build-shared-template-components-with-django-cotton.md
       - 0072 Flat routes for session and message sync: adr/0072-flat-routes-for-session-and-message-sync.md
+      - 0073 Defer non-schema data migrations until after migrate: adr/0073-defer-non-schema-data-migrations-until-after-migrate.md
   - Core User Stories: core_user_stories.md
   - Developer Guides:
     - Processes:

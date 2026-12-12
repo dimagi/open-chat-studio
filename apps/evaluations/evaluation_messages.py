@@ -9,6 +9,7 @@ import dictdiffer
 from django.db.models import F
 
 from apps.chat.models import ChatMessage, ChatMessageType
+from apps.evaluations.const import GENERATED_CONTEXT_KEY
 from apps.evaluations.models import EvaluationMessage, EvaluationMessageContent
 from apps.experiments.filters import ChatMessageFilter
 from apps.experiments.models import ExperimentSession
@@ -232,7 +233,7 @@ def _add_message_annotations(context: dict, message: ChatMessage) -> None:
 
 def _message_context(*messages: ChatMessage) -> dict:
     """Build the evaluation context from the first message's timestamp and every message's annotations."""
-    context = {"current_datetime": messages[0].created_at.isoformat()}
+    context = {GENERATED_CONTEXT_KEY: messages[0].created_at.isoformat()}
     for message in messages:
         _add_message_annotations(context, message)
     return context

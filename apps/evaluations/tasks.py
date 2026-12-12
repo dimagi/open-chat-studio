@@ -344,7 +344,7 @@ def _is_stalled(run: EvaluationRun) -> bool:
 def _dispatch_new_batch(run: EvaluationRun, ordered_remaining: list[int]) -> list[list[int]]:
     """Pick the next batch of work, persist coordination state, return the batch tasks to dispatch."""
     dispatched = ordered_remaining[: BATCHES_PER_TICK * BATCH_SIZE]
-    run.in_flight = dispatched  # ty: ignore[invalid-assignment]
+    run.in_flight = dispatched
     run.batch_dispatched_at = timezone.now()
     run.stall_count = 0  # reaching here means progress (first batch, or previous batch done)
     run.status = EvaluationRunStatus.PROCESSING

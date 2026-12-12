@@ -121,7 +121,7 @@ class AnnotationQueue(BaseTeamModel):
     def ordered_field_names(self) -> list[str]:
         """Field names in display order, de-duplicated and reconciled against the current schema."""
         known = list(dict.fromkeys(name for name in (self.field_order or []) if name in self.schema))
-        return known + [name for name in self.schema if name not in known]  # ty: ignore[invalid-return-type]
+        return known + [name for name in self.schema if name not in known]
 
     def get_field_definitions(self) -> dict[str, FieldDefinition]:
         """Parse the raw JSON schema into typed FieldDefinition objects, in display order."""

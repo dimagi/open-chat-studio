@@ -2,7 +2,7 @@
 # LLM Service
 The LLM service layer is designed as a unified abstraction layer that enables OCS to interact with multiple LLM providers (OpenAI, Anthropic, etc.) through a consistent API while handling provider-specific features, authentication, and model parameters
 
-Refer to the [user guide](https://docs.openchatstudio.com/concepts/team/llm_providers) on product-level features as a background to this design.
+Refer to the [user guide](https://docs.openchatstudio.com/concepts/team/integrations/llm_providers/) on product-level features as a background to this design.
 
 ## Design Intention
 - **Extensible:** Easy to add new providers, [new models](https://developers.openchatstudio.com/developer_guides/managing_models/) and new LLM functionality as this changes rapidly

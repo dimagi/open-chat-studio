@@ -979,6 +979,11 @@ DJANGO_TABLES2_ROW_ATTRS = {
 # This is only used for development purposes
 SITE_URL_ROOT = env("SITE_URL_ROOT", default=None)
 
+# Replaces the User-Agent built from PROJECT_METADATA["NAME"] and the site URL on requests
+# made with an auth provider. Tests get a fixed value because the built one reads the Site
+# record, which tests without database access cannot.
+OUTBOUND_USER_AGENT = env("OUTBOUND_USER_AGENT", default="OpenChatStudio-Test" if IS_TESTING else "")
+
 # Taggit
 TAGGIT_CASE_INSENSITIVE = True
 
@@ -986,7 +991,7 @@ TAGGIT_CASE_INSENSITIVE = True
 # Available in templates as `docs_links`. Also see `apps.generics.help` and `generics/help.html`
 DOCUMENTATION_LINKS = {
     # Try to make these keys grep-able so that usages are easy to find
-    "consent": "/concepts/consent/",
+    "consent": "/concepts/conversations/consent/",
     "chat_widget": "/chat_widget/",
     "experiment": "/concepts/experiment/",
     "pipelines": "/concepts/pipelines/",
@@ -996,13 +1001,13 @@ DOCUMENTATION_LINKS = {
     "node_llm_router": "/concepts/pipelines/router_nodes/#llm-router-node",
     "node_static_router": "/concepts/pipelines/router_nodes/#static-router-node",
     "node_code": "/concepts/pipelines/nodes/#python-node",
-    "node_template": "/concepts/pipelines/nodes/#template",
-    "node_email": "/concepts/pipelines/nodes/#email-node",
+    "node_template": "/concepts/pipelines/nodes/#render-a-template-node",
+    "node_email": "/concepts/pipelines/nodes/#send-an-email-node",
     "node_extract_structured_data": "/concepts/pipelines/nodes/#extract-structured-data-node",
     "node_update_participant_data": "/concepts/pipelines/nodes/#update-participant-data-node",
     "chatbots": "/concepts/chatbots/",
     "collections": "/concepts/collections/",
-    "deploy_channels": "/how-to/deploy_to_different_channels/",
+    "deploy_channels": "/how-to/channels/deploy_to_different_channels/",
     "events": "/concepts/events/",
     "evals": "/concepts/evaluations/",
 }
@@ -1116,7 +1121,6 @@ COLLECTION_ROW_IMPORT_MAX_ROWS = 10000
 COLLECTION_ROW_IMPORT_MAX_ROW_TOKENS = 2000
 
 # Hybrid search: lexical retrieval fused with dense retrieval by Reciprocal Rank Fusion.
-# Gated per-team by the `flag_hybrid_search` waffle flag; when inactive, retrieval stays dense-only.
 # The per-collection knobs (search language, dense weight, candidate pool) live on Collection
 # rather than here: a setting used as a field default is copied into each row at creation, so
 # changing it would need a migration to take effect and would not be a setting in any useful sense.
@@ -1187,9 +1191,6 @@ CORS_EXPOSE_HEADERS = [
 
 # Additional CORS settings for security
 CORS_PREFLIGHT_MAX_AGE = 86400  # Cache preflight for 24 hours
-
-# Analytics settings
-ANALYTICS_MAX_SESSIONS = 750
 
 # Experiment Trend cache settings
 EXPERIMENT_TREND_CACHE_TIMEOUT = 900  # 15 minutes

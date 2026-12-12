@@ -3,11 +3,9 @@
 `search_collection` is the single entry point used by the chat search tools and the
 collection query preview, so both share one definition of "what retrieval means".
 
-With the hybrid-search feature flag inactive for a collection's team, retrieval is dense-only and
-returns exactly what it did before either stage existed. Each stage falls back to what sits beneath
-it:
+Remote indexes are dense-only. For local indexes each stage falls back to what sits beneath it:
 
-`flag_hybrid_search` adds a lexical ranking from Postgres full-text search, fused with the dense
+Hybrid search adds a lexical ranking from Postgres full-text search, fused with the dense
 ranking by Reciprocal Rank Fusion (RRF). RRF fuses *ranks*, not scores, on purpose: cosine
 distances and `ts_rank_cd` values live on incomparable scales, so score-level fusion would need
 brittle per-query normalization. A query with no lexical hits leaves the dense ranking as it is.

@@ -37,7 +37,7 @@ class FakeLlm(FakeListChatModel):
         generation = ChatGeneration(message=message)
         return ChatResult(generations=[generation])
 
-    def _call(self, messages: list[BaseMessage], *args, **kwargs) -> str | BaseMessage:  # ty: ignore[invalid-method-override]
+    def _call(self, messages: list[BaseMessage], *args, **kwargs) -> str | BaseMessage:  # ty: ignore[incompatible-method-override]
         self.calls.append(mock.call(messages, *args, **kwargs))
         return super()._call(messages, *args, **kwargs)
 
@@ -100,7 +100,7 @@ class FakeLlmSimpleTokenCount(FakeLlm):
     def get_num_tokens(self, text: str) -> int:
         return len(text.split())
 
-    def get_num_tokens_from_messages(self, messages: list) -> int:  # ty: ignore[invalid-method-override]
+    def get_num_tokens_from_messages(self, messages: list) -> int:  # ty: ignore[incompatible-method-override]
         return BaseLanguageModel.get_num_tokens_from_messages(self, messages)
 
 
