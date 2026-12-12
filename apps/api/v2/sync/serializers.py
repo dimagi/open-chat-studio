@@ -49,7 +49,7 @@ class SessionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     def get_tags(self, session) -> list[str]:
-        """Read from the tagged items the view attaches to each page."""
+        """Names of the tags on the session's chat."""
         return sorted(item.tag.name for item in session.chat.prefetched_tagged_items)
 
 
