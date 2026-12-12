@@ -405,8 +405,7 @@ class Pipeline(BaseTeamModel, VersionsMixin):
             flow_node = source_node.to_flow_node()
             new_id = id_mapping[source_node.flow_id]
             flow_node.id = flow_node.data.id = new_id
-            if not source_node.node_type.is_server_managed and source_node.name == source_node.flow_id:
-                flow_node.data.params["name"] = new_id
+            source_node.rename_for_copy(flow_node.data.params, new_id)
             node_data[new_id] = flow_node
 
         self.data = FlowWithoutNodes(**data).model_dump()
@@ -598,6 +597,12 @@ class Node(BaseModel, VersionsMixin, CustomActionOperationMixin):
     def name(self):
         return self.params.get("name", None)
 
+    def rename_for_copy(self, params: dict, new_flow_id: str) -> None:
+        """Set ``params["name"]`` for a copy of this node with ``new_flow_id``: a name that is still the
+        node's flow id follows the new id."""
+        if not self.node_type.is_server_managed and self.name == self.flow_id:
+            params["name"] = new_flow_id
+
     @property
     def display_name(self) -> str:
         """What to call this node in front of a person: its name, falling back to its type.
@@ -675,10 +680,8 @@ class Node(BaseModel, VersionsMixin, CustomActionOperationMixin):
         """
         new_version = super().create_new_version(save=False, is_copy=is_copy)
         if is_copy and new_flow_id:
-            old_flow_id = new_version.flow_id
+            self.rename_for_copy(new_version.params, new_flow_id)
             new_version.flow_id = new_flow_id
-            if not new_version.node_type.is_server_managed and new_version.name == old_flow_id:
-                new_version.params["name"] = new_flow_id
 
         resource_params = self.resource_params()
         versioned_params = {**new_version.params, **resource_params}
