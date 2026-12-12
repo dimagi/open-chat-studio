@@ -75,6 +75,17 @@ def test_in_use_guard_param_key_matches_the_spec(member):
 
 
 @pytest.mark.django_db()
+def test_version_details_leave_a_param_the_type_does_not_declare_as_it_is():
+    source_material = SourceMaterialFactory.create()
+    node = NodeFactory.create(type="RenderTemplate", params={"source_material_id": str(source_material.id)})
+
+    fields = {field.name: field.raw_value for field in node.version_details.fields}
+
+    assert "source_material" not in fields
+    assert fields["source_material_id"] == str(source_material.id)
+
+
+@pytest.mark.django_db()
 def test_a_param_a_node_type_does_not_declare_travels_verbatim():
     """A removed or changed type can leave a versioned record on a node; it is neither pinned nor archived."""
     source_material = SourceMaterialFactory.create()
