@@ -531,6 +531,7 @@ class ExperimentVersionSpec(VersionSpec):
                 "is_archived",
                 "version_description",
                 "create_version_task_id",
+                "cloned_from",
             }
         )
         regenerated_fields = {
@@ -538,6 +539,7 @@ class ExperimentVersionSpec(VersionSpec):
             "create_version_task_id": str,
             "version_description": str,
             "is_default_version": bool,
+            "cloned_from": lambda: None,
         }
 
     consent_form = Reference(Strategy.REUSE_UNCHANGED)
@@ -556,6 +558,7 @@ class ExperimentVersionSpec(VersionSpec):
 
     def on_copy(self, working, copy, *, name: str | None = None, **options):
         copy.name = name if name is not None else f"{copy.name}_copy"
+        copy.cloned_from_id = working.get_working_version_id()
         if copy.pipeline:
             copy.pipeline.name = copy.name
             copy.pipeline.save(update_fields=["name"])
@@ -667,6 +670,14 @@ class Experiment(BaseTeamModel, VersionsMixin):
         default="",
     )
     create_version_task_id = models.CharField(max_length=128, blank=True)
+    # Set on a working chatbot made with "Copy"; versions and other chatbots leave it empty.
+    cloned_from = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="copies",
+    )
     file_uploads_enabled = models.BooleanField(
         default=False,
         help_text="Enables file attachments in the web chat interface.",
@@ -939,6 +950,46 @@ class Experiment(BaseTeamModel, VersionsMixin):
         if is_copy:
             return spec.copy(self, name=name)
         return spec.publish(self, version_description=version_description or "", make_default=make_default)
+
+    @transaction.atomic()
+    def overwrite_from_source(self) -> None:
+        """Replace this copy's content with the current working content of the chatbot it was copied from.
+
+        Takes everything a fresh copy would take, but keeps this chatbot's name, channels, sessions
+        and versions. Only the working version changes, so the published version stays live until
+        the next publish and remains available to revert to. Call it while holding the version-operation
+        lock: the row is reloaded first so a publish or archive that finished before the lock is kept.
+        """
+        self.refresh_from_db()
+        source = self._overwrite_source()
+        fields = [field for field in ExperimentVersionSpec().row_fields if field.name != "name"]
+        for field in fields:
+            setattr(self, field.attname, getattr(source, field.attname))
+        self.consent_form_id = source.consent_form_id
+        self.save(update_fields=[field.name for field in fields] + ["consent_form"])
+
+        if self.pipeline:
+            self.pipeline.replace_with_copy_of(source.pipeline)
+        else:
+            pipeline = source.pipeline.create_new_version(is_copy=True)
+            pipeline.name = self.name
+            pipeline.save(update_fields=["name"])
+            self.pipeline = pipeline
+            self.save(update_fields=["pipeline"])
+        sync_triggers(source, self, mode=Operation.COPY)
+
+    def _overwrite_source(self) -> Experiment:
+        """The chatbot this copy can be overwritten from, or ValueError saying why it can't."""
+        source = self.cloned_from
+        if not self.is_working_version or source is None:
+            raise ValueError("Can only overwrite a working copy of another chatbot")
+        if self.is_archived:
+            raise ValueError("Cannot overwrite an archived chatbot")
+        if source.is_archived:
+            raise ValueError("Cannot overwrite a copy from an archived chatbot")
+        if source.pipeline is None:
+            raise ValueError(f"{source.name} has no pipeline to copy")
+        return source
 
     def get_fields_to_exclude(self):
         return [*super().get_fields_to_exclude(), "is_default_version", "public_id", "version_description"]
