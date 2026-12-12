@@ -20,16 +20,6 @@ def _url(session):
     return reverse("api:v2:session-detail", kwargs={"id": str(session.external_id)})
 
 
-@pytest.fixture()
-def team():
-    return TeamWithUsersFactory.create()
-
-
-@pytest.fixture()
-def client(team):
-    return ApiTestClient(team.members.first(), team)
-
-
 def _session(team):
     return ExperimentSessionFactory.create(team=team, experiment=ExperimentFactory.create(team=team))
 
