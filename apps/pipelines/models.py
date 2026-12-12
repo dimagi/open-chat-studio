@@ -890,7 +890,7 @@ class Node(BaseModel, VersionsMixin, CustomActionOperationMixin):
     def _get_version_details(self) -> VersionDetails:
         node_name = self.display_name
 
-        specs_by_param = {member.key: member for member in NodeVersionSpec.param_references()}
+        specs_by_param = {member.key: member for member in self.node_type.versioned_param_specs}
         param_versions = []
         for name, value in self.runtime_params().items():
             display_formatter = None
