@@ -957,14 +957,16 @@ class Experiment(BaseTeamModel, VersionsMixin):
 
         Takes everything a fresh copy would take, but keeps this chatbot's name, channels, sessions
         and versions. Only the working version changes, so the published version stays live until
-        the next publish and remains available to revert to.
+        the next publish and remains available to revert to. Call it while holding the version-operation
+        lock: the row is reloaded first so a publish or archive that finished before the lock is kept.
         """
+        self.refresh_from_db()
         source = self._overwrite_source()
-        for field in ExperimentVersionSpec().row_fields:
-            if field.name != "name":
-                setattr(self, field.attname, getattr(source, field.attname))
+        fields = [field for field in ExperimentVersionSpec().row_fields if field.name != "name"]
+        for field in fields:
+            setattr(self, field.attname, getattr(source, field.attname))
         self.consent_form_id = source.consent_form_id
-        self.save()
+        self.save(update_fields=[field.name for field in fields] + ["consent_form"])
 
         if self.pipeline:
             self.pipeline.replace_with_copy_of(source.pipeline)
@@ -981,6 +983,8 @@ class Experiment(BaseTeamModel, VersionsMixin):
         source = self.cloned_from
         if not self.is_working_version or source is None:
             raise ValueError("Can only overwrite a working copy of another chatbot")
+        if self.is_archived:
+            raise ValueError("Cannot overwrite an archived chatbot")
         if source.is_archived:
             raise ValueError("Cannot overwrite a copy from an archived chatbot")
         if source.pipeline is None:

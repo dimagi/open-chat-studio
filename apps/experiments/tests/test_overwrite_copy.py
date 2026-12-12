@@ -181,3 +181,28 @@ def test_overwrite_rejects_an_archived_source():
 
     with pytest.raises(ValueError, match="archived"):
         copy.overwrite_from_source()
+
+
+@pytest.mark.django_db()
+def test_overwrite_keeps_a_publish_that_finished_before_it_started():
+    source, _ = _source_with_pipeline()
+    copy = source.create_new_version(is_copy=True, name="Test bot")
+    loaded_before_publish = Experiment.objects.get(pk=copy.pk)
+    copy.create_new_version()
+
+    loaded_before_publish.overwrite_from_source()
+
+    copy.refresh_from_db()
+    assert copy.version_number == 2
+
+
+@pytest.mark.django_db()
+def test_overwrite_rejects_a_copy_archived_before_it_started():
+    source, _ = _source_with_pipeline()
+    copy = source.create_new_version(is_copy=True, name="Test bot")
+    loaded_before_archive = Experiment.objects.get(pk=copy.pk)
+    copy.archive()
+
+    with pytest.raises(ValueError, match="archived chatbot"):
+        loaded_before_archive.overwrite_from_source()
+    assert Experiment.objects.get_all().get(pk=copy.pk).is_archived
