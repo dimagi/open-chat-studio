@@ -17,6 +17,8 @@ from enum import StrEnum
 from django.apps import apps
 from django.core.exceptions import ObjectDoesNotExist
 
+from apps.utils.fields import as_int
+
 versioning_logger = logging.getLogger("ocs.versioning")
 
 
@@ -139,13 +141,39 @@ class VersionedParamSpec:
         value = params.get(self.param_name)
         return (value if self.many else [value]) if value else []
 
-    def resolve_for_display(self, value):
-        """Resolve the raw param value to model instance(s) for version-detail display."""
+    def resolve_for_display(self, node, value):
+        """Resolve the raw param value to model instance(s) for version-detail display.
+
+        The record(s) are read from ``node``'s resource FK/M2M column (``fk_field``) so that callers
+        which eager-load those relations (see ``Pipeline._get_version_details``) don't issue a query
+        per node. If the column doesn't mirror the param (e.g. legacy rows that were never
+        backfilled), fall back to looking the record(s) up by the param value.
+        """
         if not value:
             return value
         if self.many:
-            return list(self.model_cls.objects.filter(id__in=value))
+            return self._resolve_many_for_display(node, value)
+        return self._resolve_one_for_display(node, value)
+
+    def _resolve_one_for_display(self, node, value):
+        if getattr(node, f"{self.fk_field}_id", None) == as_int(value):
+            # Forward FK access goes through the model's base manager, which doesn't hide archived
+            # rows; match the default manager used by the fallback lookup.
+            instance = getattr(node, self.fk_field)
+            return None if getattr(instance, "is_archived", False) else instance
         return self.model_cls.objects.filter(id=value).first()
+
+    def _resolve_many_for_display(self, node, value):
+        raw_ids = value if isinstance(value, list | tuple | set) else [value]
+        expected_ids = {parsed for parsed in map(as_int, raw_ids) if parsed is not None}
+        related = [instance for instance in getattr(node, self.fk_field).all() if not instance.is_archived]
+        if {instance.id for instance in related} == expected_ids:
+            return sorted(related, key=lambda instance: instance.id)
+        return list(self.model_cls.objects.filter(id__in=value).order_by("id"))
+
+    def related_names_to_prefetch(self) -> tuple[list[str], list[str]]:
+        """Return ``(select_related, prefetch_related)`` lookups that eager-load ``fk_field``."""
+        return ([], [self.fk_field]) if self.many else ([self.fk_field], [])
 
 
 NODE_PARAM_SPECS: dict[str, tuple[VersionedParamSpec, ...]] = {

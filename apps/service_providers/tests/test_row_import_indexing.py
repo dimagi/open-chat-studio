@@ -14,7 +14,7 @@ class LocalIndexManagerMock(LocalIndexManager):
     def chunk_file(self, text, chunk_size=None, chunk_overlap=None):
         return ["test", "content"]
 
-    def get_embedding_vector(self, text, *, input_type):  # ty: ignore[invalid-method-override]
+    def get_embedding_vector(self, text, *, input_type):  # ty: ignore[lost-keyword-for-regular-parameter]
         return [0.1] * settings.EMBEDDING_VECTOR_SIZE
 
 

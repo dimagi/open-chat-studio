@@ -8,41 +8,6 @@ info:
   contact:
     email: devops+openchatstudio@dimagi.com
 paths:
-  /api/export/analysis_queries/:
-    get:
-      operationId: analysis_queries
-      summary: Analysis Queries
-      parameters:
-      - in: query
-        name: cursor
-        schema:
-          type: string
-        description: Keyset pagination cursor returned as `cursor` by the previous
-          page.
-      - in: query
-        name: limit
-        schema:
-          type: integer
-        description: Maximum rows per page (default 100, capped at 1000).
-      - in: query
-        name: selection
-        schema:
-          type: string
-        description: The chatbot selection the client is syncing. When it no longer
-          matches the team's export allowlist the request is refused with 409, so
-          a sync cannot mix two selections.
-      tags:
-      - Team
-      security:
-      - apiKeyAuth: []
-      - tokenAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AnalysisQueryList'
-          description: ''
   /api/export/annotation_items/:
     get:
       operationId: annotation_items
@@ -597,6 +562,41 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CustomActionOperationList'
+          description: ''
+  /api/export/custom_action_requests/:
+    get:
+      operationId: custom_action_requests
+      summary: Custom Action Requests
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+        description: Keyset pagination cursor returned as `cursor` by the previous
+          page.
+      - in: query
+        name: limit
+        schema:
+          type: integer
+        description: Maximum rows per page (default 100, capped at 1000).
+      - in: query
+        name: selection
+        schema:
+          type: string
+        description: The chatbot selection the client is syncing. When it no longer
+          matches the team's export allowlist the request is refused with 409, so
+          a sync cannot mix two selections.
+      tags:
+      - Team
+      security:
+      - apiKeyAuth: []
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomActionRequestList'
           description: ''
   /api/export/custom_actions/:
     get:
@@ -2189,44 +2189,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/TraceList'
           description: ''
-  /api/export/transcript_analyses/:
-    get:
-      operationId: transcript_analyses
-      description: 'Paginated by `updated_at`: a row modified while you page through
-        it can reappear on a later page, so clients must treat results as upserts
-        keyed by `id` rather than assuming each row is seen once.'
-      summary: Transcript Analyses
-      parameters:
-      - in: query
-        name: cursor
-        schema:
-          type: string
-        description: Keyset pagination cursor returned as `cursor` by the previous
-          page.
-      - in: query
-        name: limit
-        schema:
-          type: integer
-        description: Maximum rows per page (default 100, capped at 1000).
-      - in: query
-        name: selection
-        schema:
-          type: string
-        description: The chatbot selection the client is syncing. When it no longer
-          matches the team's export allowlist the request is refused with 409, so
-          a sync cannot mix two selections.
-      tags:
-      - Team
-      security:
-      - apiKeyAuth: []
-      - tokenAuth: []
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TranscriptAnalysisList'
-          description: ''
   /api/export/usage_records/:
     get:
       operationId: usage_records
@@ -2413,48 +2375,6 @@ paths:
           description: Team has no registered public key; secret data cannot be sealed.
 components:
   schemas:
-    AnalysisQueryDetail:
-      type: object
-      properties:
-        id:
-          type: integer
-          readOnly: true
-        name:
-          type: string
-          maxLength: 255
-        prompt:
-          type: string
-        output_format:
-          type: string
-          maxLength: 255
-        order:
-          type: integer
-          maximum: 2147483647
-          minimum: -2147483648
-        analysis:
-          type: integer
-      required:
-      - analysis
-      - id
-      - prompt
-    AnalysisQueryList:
-      type: object
-      properties:
-        cursor:
-          type: string
-          nullable: true
-          description: Cursor for the next page; null once the resource is exhausted.
-        has_more:
-          type: boolean
-          description: True while more rows remain beyond this page.
-        results:
-          type: array
-          items:
-            $ref: '#/components/schemas/AnalysisQueryDetail'
-      required:
-      - cursor
-      - has_more
-      - results
     AnnotationDetail:
       type: object
       properties:
@@ -3442,6 +3362,78 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CustomActionOperationDetail'
+      required:
+      - cursor
+      - has_more
+      - results
+    CustomActionRequestDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        operation:
+          type: string
+          maxLength: 255
+        method:
+          type: string
+          maxLength: 16
+        url:
+          type: string
+        request_headers: {}
+        request_body:
+          type: string
+        status_code:
+          type: integer
+          maximum: 32767
+          minimum: 0
+          nullable: true
+          description: Empty when no response came back
+        response_headers: {}
+        response_body:
+          type: string
+        duration_ms:
+          type: integer
+          maximum: 2147483647
+          minimum: 0
+        error:
+          type: string
+        trace:
+          type: integer
+        custom_action:
+          type: integer
+          nullable: true
+      required:
+      - created_at
+      - duration_ms
+      - id
+      - method
+      - operation
+      - trace
+      - updated_at
+      - url
+    CustomActionRequestList:
+      type: object
+      properties:
+        cursor:
+          type: string
+          nullable: true
+          description: Cursor for the next page; null once the resource is exhausted.
+        has_more:
+          type: boolean
+          description: True while more rows remain beyond this page.
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/CustomActionRequestDetail'
       required:
       - cursor
       - has_more
@@ -6789,97 +6781,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TraceProviderDetail'
-      required:
-      - cursor
-      - has_more
-      - results
-    TranscriptAnalysisDetail:
-      type: object
-      properties:
-        id:
-          type: integer
-          readOnly: true
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-        updated_at:
-          type: string
-          format: date-time
-          readOnly: true
-        name:
-          type: string
-          maxLength: 255
-        description:
-          type: string
-        status:
-          $ref: '#/components/schemas/JobStatusEnum'
-        query_file:
-          type: string
-          nullable: true
-        result_file:
-          type: string
-          nullable: true
-        error_message:
-          type: string
-        job_id:
-          type: string
-          maxLength: 255
-        public_id:
-          type: string
-          format: uuid
-          readOnly: true
-        translation_language:
-          type: string
-          description: ISO 639-2/T language code for translation
-          maxLength: 3
-        experiment:
-          type: integer
-        created_by:
-          type: integer
-        llm_provider:
-          type: integer
-          nullable: true
-        llm_provider_model:
-          type: integer
-          nullable: true
-          title: LLM Model
-          description: The LLM model to use
-        translation_llm_provider:
-          type: integer
-          nullable: true
-        translation_llm_provider_model:
-          type: integer
-          nullable: true
-          title: Translation LLM Model
-          description: The LLM model to use for translation
-        sessions:
-          type: array
-          items:
-            type: integer
-      required:
-      - created_at
-      - created_by
-      - experiment
-      - id
-      - name
-      - public_id
-      - sessions
-      - updated_at
-    TranscriptAnalysisList:
-      type: object
-      properties:
-        cursor:
-          type: string
-          nullable: true
-          description: Cursor for the next page; null once the resource is exhausted.
-        has_more:
-          type: boolean
-          description: True while more rows remain beyond this page.
-        results:
-          type: array
-          items:
-            $ref: '#/components/schemas/TranscriptAnalysisDetail'
       required:
       - cursor
       - has_more

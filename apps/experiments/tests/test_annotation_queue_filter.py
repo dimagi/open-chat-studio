@@ -1,10 +1,10 @@
 """Tests for the Annotation Queue session filter, including the 'Not in any queue' option."""
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from django.http import QueryDict
-from waffle.testutils import override_flag
 
 from apps.experiments.filters import ExperimentSessionFilter
 from apps.experiments.models import ExperimentSession
@@ -16,12 +16,12 @@ from apps.web.dynamic_filters.column_filters import NOT_IN_ANY_QUEUE, Annotation
 from apps.web.dynamic_filters.datastructures import FilterParams
 
 
-def _filter_sessions(team, value, operator):
+def _filter_sessions(team, value, operator, user=None):
     """Apply one Annotation Queue filter row to the team's sessions."""
     query_dict = QueryDict("", mutable=True)
     query_dict.update({"f_annotation_queue": value, "op_annotation_queue": operator})
     queryset = ExperimentSession.objects.filter(team=team)
-    return ExperimentSessionFilter().apply(queryset, FilterParams(query_dict))
+    return ExperimentSessionFilter().apply(queryset, FilterParams(query_dict), user=user)
 
 
 def _session(team):
@@ -113,24 +113,33 @@ def test_annotation_queue_filter_options_start_with_none_then_queues_by_name(que
 
 @pytest.mark.django_db()
 @pytest.mark.parametrize(
-    ("flag_active", "expected"),
-    [pytest.param(True, True, id="flag-on"), pytest.param(False, False, id="flag-off")],
+    ("can_view_queues", "expected"),
+    [pytest.param(True, True, id="can-view-queues"), pytest.param(False, False, id="cannot-view-queues")],
 )
-def test_annotation_queue_filter_is_offered_only_when_the_flag_is_on(queued, flag_active, expected):
-    """The column list the picker renders includes the filter only for teams with human annotations."""
-    with override_flag("flag_human_annotations", active=flag_active):
-        columns = ExperimentSessionFilter.columns(queued.team)
+def test_annotation_queue_filter_is_offered_only_to_users_who_can_view_queues(queued, can_view_queues, expected):
+    """The column list the picker renders includes the filter only for users with the queue view permission."""
+    user = Mock(has_perm=Mock(return_value=can_view_queues))
+
+    columns = ExperimentSessionFilter.columns(queued.team, user=user)
 
     assert ("annotation_queue" in columns) is expected
+    user.has_perm.assert_any_call("human_annotations.view_annotationqueue")
 
 
 @pytest.mark.django_db()
-def test_annotation_queue_filter_still_applies_when_flag_is_off(queued):
-    """A stored filter keeps working after the flag is turned off, so saved filters never error."""
-    with override_flag("flag_human_annotations", active=False):
-        result = _filter_sessions(queued.team, "none", Operators.ANY_OF)
+@pytest.mark.parametrize(
+    ("user", "expected"),
+    [
+        pytest.param(Mock(has_perm=Mock(return_value=True)), {"in_none"}, id="can-view-queues"),
+        pytest.param(Mock(has_perm=Mock(return_value=False)), {"in_none", "in_safety", "in_tone"}, id="cannot"),
+        pytest.param(None, {"in_none"}, id="no-user"),
+    ],
+)
+def test_annotation_queue_filter_is_ignored_for_users_who_cannot_view_queues(queued, user, expected):
+    """A user without the queue permission cannot filter by queue through the URL; with no user it applies."""
+    result = _filter_sessions(queued.team, "none", Operators.ANY_OF, user=user)
 
-    assert set(result.values_list("id", flat=True)) == {queued.in_none.id}
+    assert set(result.values_list("id", flat=True)) == {getattr(queued, name).id for name in expected}
 
 
 @pytest.mark.django_db()
