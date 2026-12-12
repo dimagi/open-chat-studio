@@ -1,11 +1,24 @@
 """The version spec framework, traversed on the test-only versioned models."""
 
+import logging
 import uuid
 
 import pytest
 from django.apps import apps
+from django.db import connection
+from django.db.models.signals import post_save
+from django.test.utils import CaptureQueriesContext
 
-from apps.experiments.versioning import Operation, OwnedSet, Reference, Strategy, VersionSpec, VersionSpecError
+from apps.experiments.versioning import (
+    Archiving,
+    Operation,
+    OwnedSet,
+    ParamReference,
+    Reference,
+    Strategy,
+    VersionSpec,
+    VersionSpecError,
+)
 from apps.utils.tests.versioning_helpers import assert_family, assert_snapshot
 
 pytestmark = [pytest.mark.django_db(), pytest.mark.usefixtures("isolated_spec_registry")]
@@ -49,8 +62,8 @@ class TestDeclaration:
     def test_row_fields_are_every_concrete_field_outside_identity_and_the_members(self):
         spec = bind_widget(**declared_references())()
 
-        assert {field.name for field in spec.row_fields} == {"name", "note"}
-        assert spec.travelling_fields == {"name", "note", "part", "live_part"}
+        assert {field.name for field in spec.row_fields} == {"name", "note", "params"}
+        assert spec.travelling_fields == {"name", "note", "params", "part", "live_part"}
 
     def test_members_keep_class_body_order(self):
         spec_cls = bind_widget(live_part=Reference(Strategy.LIVE_REFERENCE), part=Reference(Strategy.NEW_VERSION))
@@ -73,6 +86,16 @@ class TestDeclaration:
 
         assert isinstance(VersionSpec.for_model(widget_model), spec_cls)
         assert VersionSpec.for_model(part_model) is None
+
+    def test_a_reference_on_a_one_to_one_field_is_rejected(self):
+        """The clone is inserted holding the working target, which a one-to-one constraint refuses."""
+        member = Reference(Strategy.PRIVATE_CLONE)
+        member.name = "action"
+
+        findings = member.check(apps.get_model("events", "StaticTrigger"))
+
+        assert [code for code, _message in findings] == ["E001"]
+        assert "one-to-one" in findings[0][1]
 
 
 class TestPublish:
@@ -98,6 +121,16 @@ class TestPublish:
         working.refresh_from_db()
 
         assert (version.version_number, working.version_number) == (3, 4)
+
+    def test_the_working_row_is_locked_before_it_is_cloned(self, models):
+        """The lock holds the row still for the members, and the version number comes from that read."""
+        bind_widget(**declared_references())
+        working = make_widget(models)
+
+        with CaptureQueriesContext(connection) as queries:
+            working.create_new_version()
+
+        assert "FOR UPDATE" in statements(queries)[0]
 
     def test_regenerates_identity_before_the_first_save_and_leaves_the_working_row_alone(self, models):
         bind_widget(**declared_references())
@@ -173,8 +206,8 @@ class TestPublish:
     def test_members_run_in_order_and_hooks_after_them(self, models):
         seen = {}
 
-        def bridge(working, other, operation):
-            seen["bridge"] = (operation, other.part_id)
+        def bridge(working, other, operation, context):
+            seen["bridge"] = (operation, other.part_id, context["part"].pk)
 
         class Hooked(VersionSpec):
             class Meta:
@@ -195,7 +228,7 @@ class TestPublish:
         version = Hooked().publish(working, note="from the hook")
         version.refresh_from_db()
 
-        assert seen["bridge"] == (Operation.PUBLISH, version.part_id)
+        assert seen["bridge"] == (Operation.PUBLISH, version.part_id, version.part_id)
         assert seen["hook"] == version.part_id
         assert version.note == "from the hook"
 
@@ -253,21 +286,13 @@ class TestCopy:
         assert (plain.part_id, plain.live_part_id) == (working.part_id, working.live_part_id)
 
     def test_on_copy_runs_with_the_options(self, models):
-        class Named(VersionSpec):
-            class Meta:
-                model = WIDGET
-                identity_fields = WIDGET_IDENTITY
-                regenerated_fields = {"token": uuid.uuid4}
+        def on_copy(self, working, copy, *, name="unnamed", **options):
+            copy.name = name
 
-            part = Reference(Strategy.NEW_VERSION)
-            live_part = Reference(Strategy.LIVE_REFERENCE)
-
-            def on_copy(self, working, copy, *, name="unnamed", **options):
-                copy.name = name
-
+        spec_cls = bind_widget(**declared_references(), on_copy=on_copy)
         working = make_widget(models)
 
-        copy = Named().copy(working, name="the copy")
+        copy = spec_cls().copy(working, name="the copy")
         copy.refresh_from_db()
 
         assert copy.name == "the copy"
@@ -386,6 +411,42 @@ class TestRevert:
             (working.pk, copy.pk, Operation.COPY),
         ]
 
+    def test_a_private_clone_is_cloned_again_on_revert_even_when_owned(self, models):
+        """A private target has no family to revert within."""
+        bind_widget(**{**declared_references(), "part": Reference(Strategy.PRIVATE_CLONE, owned=True)})
+        working = make_widget(models)
+        original = working.part_id
+        version = working.create_new_version()
+
+        working.revert_to_version(version)
+        working.refresh_from_db()
+
+        assert working.part_id not in {original, version.part_id}
+        assert working.part.working_version_id is None
+
+    def test_the_working_row_itself_is_not_a_revert_target(self, models):
+        bind_widget(**declared_references())
+        working = make_widget(models)
+
+        with pytest.raises(ValueError, match="Can only revert to a version of this versioned widget"):
+            working.revert_to_version(working)
+
+    def test_revert_keeps_the_counter_another_publisher_advanced(self, models):
+        """The save writes every column, so the row is re-read under a lock rather than written from a stale
+        instance; the lock comes before anything a member touches."""
+        bind_widget(**declared_references())
+        working = make_widget(models)
+        widget_model, _part_model = models
+        version = working.create_new_version()
+        stale = widget_model.objects.get(pk=working.pk)
+        working.create_new_version()
+
+        with CaptureQueriesContext(connection) as queries:
+            stale.revert_to_version(version)
+
+        assert "FOR UPDATE" in statements(queries)[0]
+        assert (stale.version_number, widget_model.objects.get(pk=working.pk).version_number) == (3, 3)
+
     def test_only_a_working_row_reverts_and_only_to_its_own_version(self, models):
         bind_widget(**declared_references())
         working = make_widget(models)
@@ -437,3 +498,268 @@ class TestKit:
 
         with pytest.raises(AssertionError):
             assert_family(other, working)
+
+
+def statements(queries: CaptureQueriesContext) -> list[str]:
+    """The SQL a block ran, without the savepoints the test transaction adds."""
+    return [query["sql"] for query in queries.captured_queries if "SAVEPOINT" not in query["sql"]]
+
+
+def part_reference(strategy=Strategy.REUSE_UNCHANGED, **kwargs):
+    """A `params["part_id"]` reference mirrored by the `part` column."""
+    return ParamReference("part_id", PART, strategy, **kwargs)
+
+
+def make_param_widget(models, strategy=Strategy.REUSE_UNCHANGED, **kwargs):
+    bind_widget(part=part_reference(strategy, **kwargs), live_part=Reference(Strategy.LIVE_REFERENCE))
+    _widget_model, part_model = models
+    part = part_model.objects.create(name="part")
+    return make_widget(models, part=part, params={"part_id": str(part.id)})
+
+
+class TestParamReference:
+    @pytest.mark.parametrize(
+        ("strategy", "expectation"),
+        [
+            pytest.param(Strategy.NEW_VERSION, "new-version", id="new-version"),
+            pytest.param(Strategy.REUSE_UNCHANGED, "new-version", id="reuse-unchanged-makes-the-first-version"),
+            pytest.param(Strategy.LIVE_REFERENCE, "same-row", id="live-reference"),
+            pytest.param(Strategy.PRIVATE_CLONE, "private-clone", id="private-clone"),
+        ],
+    )
+    def test_publish_pins_the_id_in_params_per_strategy(self, models, strategy, expectation):
+        working = make_param_widget(models, strategy)
+        _widget_model, part_model = models
+
+        version = working.create_new_version()
+        pinned = part_model.objects.get(id=version.params["part_id"])
+
+        if expectation == "same-row":
+            assert pinned == working.part
+        elif expectation == "new-version":
+            assert pinned.working_version_id == working.part_id
+        else:
+            assert pinned.working_version_id is None
+            assert pinned.id != working.part_id
+        assert working.params["part_id"] == str(working.part_id)
+
+    def test_reuse_unchanged_pins_the_latest_version_until_the_record_changes(self, models):
+        working = make_param_widget(models)
+
+        first, second = working.create_new_version(), working.create_new_version()
+        working.part.name = "renamed"
+        working.part.save()
+        third = working.create_new_version()
+
+        assert first.params["part_id"] == second.params["part_id"] != third.params["part_id"]
+
+    def test_an_id_that_names_no_record_or_already_a_version_is_left_alone(self, models):
+        working = make_param_widget(models)
+        part_version = working.part.create_new_version()
+        working.params = {"part_id": str(part_version.id)}
+        working.save()
+
+        assert working.create_new_version().params["part_id"] == str(part_version.id)
+
+        working.params = {"part_id": "999999"}
+        working.save()
+
+        assert working.create_new_version().params["part_id"] == "999999"
+
+    def test_copy_keeps_params_verbatim(self, models):
+        working = make_param_widget(models)
+
+        assert working.create_new_version(is_copy=True).params == working.params
+
+    def test_map_back_reads_the_mirror_column_and_clears_a_dangling_id(self, models):
+        working = make_param_widget(models)
+        version = working.create_new_version()
+        version.part = version.part.__class__.objects.get(id=version.params["part_id"])
+        version.save()
+        member = part_reference()
+        member.name = "part"
+
+        params = dict(version.params)
+        member.map_back(version, params)
+        assert params["part_id"] == str(working.part_id)
+
+        version.part = None
+        params = dict(version.params)
+        member.map_back(version, params)
+        assert params["part_id"] is None
+
+    def test_revert_maps_the_working_params_back(self, models):
+        working = make_param_widget(models)
+        version = working.create_new_version()
+        version.part_id = int(version.params["part_id"])
+        version.save()
+        _widget_model, part_model = models
+        other = part_model.objects.create(name="other")
+        working.params = {"part_id": str(other.id)}
+        working.save()
+
+        working.revert_to_version(version)
+        working.refresh_from_db()
+
+        assert working.params["part_id"] == str(working.part_id)
+
+    def test_revert_gives_the_working_row_its_own_private_clone(self, models):
+        working = make_param_widget(models, Strategy.PRIVATE_CLONE)
+        original = working.part_id
+        version = working.create_new_version()
+        version.part_id = int(version.params["part_id"])
+        version.save()
+
+        working.revert_to_version(version)
+        working.refresh_from_db()
+        _widget_model, part_model = models
+        reverted = part_model.objects.get(id=working.params["part_id"])
+
+        assert reverted.id not in {original, version.part_id}
+        assert reverted.working_version_id is None
+
+    @pytest.mark.parametrize(
+        ("archiving", "archived"),
+        [
+            pytest.param(Archiving.ARCHIVE, True, id="archive"),
+            pytest.param(Archiving.ARCHIVE_VERSIONS_ONLY, False, id="versions-only-spares-a-working-record"),
+            pytest.param(Archiving.KEEP, False, id="keep"),
+        ],
+    )
+    def test_archive_referenced_follows_the_policy(self, models, archiving, archived):
+        working = make_param_widget(models, Strategy.LIVE_REFERENCE, archiving=archiving)
+        member = part_reference(Strategy.LIVE_REFERENCE, archiving=archiving)
+        member.name = "part"
+
+        member.archive_referenced(working.params)
+        working.part.refresh_from_db()
+
+        assert working.part.is_archived is archived
+
+    def test_a_missing_record_is_logged_and_the_rest_still_archive(self, models, caplog):
+        _widget_model, part_model = models
+        part = part_model.objects.create(name="part")
+        member = part_reference(Strategy.LIVE_REFERENCE, many=True, archiving=Archiving.ARCHIVE)
+        member.name = "part"
+
+        with caplog.at_level(logging.ERROR, logger="ocs.versioning"):
+            member.archive_referenced({"part_id": ["0", str(part.id)]})
+        part.refresh_from_db()
+
+        assert "Cannot archive part_id 0: not found" in caplog.text
+        assert part.is_archived
+
+    def test_versions_only_archives_a_version_and_only_archive_restores(self, models):
+        working = make_param_widget(models, Strategy.LIVE_REFERENCE)
+        part_version = working.part.create_new_version()
+        versions_only = part_reference(Strategy.LIVE_REFERENCE, archiving=Archiving.ARCHIVE_VERSIONS_ONLY)
+        versions_only.name = "part"
+        params = {"part_id": str(part_version.id)}
+
+        versions_only.archive_referenced(params)
+        part_version.refresh_from_db()
+        assert part_version.is_archived
+
+        versions_only.unarchive_referenced(params)
+        part_version.refresh_from_db()
+        assert part_version.is_archived
+
+        archive = part_reference(Strategy.LIVE_REFERENCE, archiving=Archiving.ARCHIVE)
+        archive.name = "part"
+        archive.unarchive_referenced(params)
+        part_version.refresh_from_db()
+        assert not part_version.is_archived
+
+    def test_a_many_param_is_a_live_reference(self):
+        with pytest.raises(VersionSpecError, match="multi-ID"):
+            ParamReference("part_ids", PART, Strategy.NEW_VERSION, many=True)
+
+    @pytest.mark.parametrize(
+        ("kwargs", "codes"),
+        [
+            pytest.param({}, [], id="clean"),
+            pytest.param({"json_field": "nothing"}, ["E001"], id="json-field-missing"),
+            pytest.param({"fk_field": "note"}, ["E001"], id="mirror-not-a-relation"),
+            pytest.param({"model_label": "nowhere.Nothing"}, ["E004"], id="model-unresolvable"),
+            pytest.param({"model_label": "utils_tests.Collection"}, ["E001"], id="model-not-versioned"),
+            pytest.param({"many": True}, ["E001"], id="many-param-on-a-foreign-key"),
+            pytest.param({"model_label": WIDGET}, ["E001"], id="mirror-points-at-another-model"),
+        ],
+    )
+    def test_check_names_what_the_model_has(self, models, kwargs, codes):
+        widget_model, _part_model = models
+        model_label = kwargs.pop("model_label", PART)
+        member = ParamReference("part_id", model_label, Strategy.LIVE_REFERENCE, **kwargs)
+        member.name = "part"
+
+        assert [code for code, _message in member.check(widget_model)] == codes
+
+    def test_check_rejects_one_id_mirrored_by_a_many_to_many(self):
+        member = ParamReference(
+            "collection_id", "documents.Collection", Strategy.LIVE_REFERENCE, fk_field="collection_indexes"
+        )
+        member.name = "collection"
+
+        assert [code for code, _message in member.check(apps.get_model("pipelines", "Node"))] == ["E001"]
+
+
+class TestMembersFor:
+    def test_a_spec_may_narrow_the_members_per_row(self, models):
+        def members_for(self, row):
+            return tuple(member for member in self.members if member.name != "part")
+
+        bind_widget(**declared_references(), members_for=members_for)
+        working = make_widget(models)
+
+        version = working.create_new_version()
+
+        assert version.part_id == working.part_id
+        assert working.part.versions.count() == 0
+
+
+class TestHooks:
+    def test_on_clone_runs_before_the_first_save(self, models):
+        def on_clone(self, working, clone, *, note="prepared", **options):
+            clone.note = note
+
+        spec_cls = bind_widget(**declared_references(), on_clone=on_clone)
+        widget_model, _part_model = models
+        working = make_widget(models)
+        inserted = []
+
+        def record_insert(sender, instance, created, **kwargs):
+            if created:
+                inserted.append(instance.note)
+
+        post_save.connect(record_insert, sender=widget_model)
+        try:
+            spec_cls().publish(working, note="set before the insert")
+            spec_cls().copy(working)
+        finally:
+            post_save.disconnect(record_insert, sender=widget_model)
+
+        assert inserted == ["set before the insert", "prepared"]
+
+    def test_on_revert_runs_after_the_working_row_is_saved(self, models):
+        seen = {}
+
+        class Observed(VersionSpec):
+            class Meta:
+                model = WIDGET
+                identity_fields = WIDGET_IDENTITY
+                regenerated_fields = {"token": uuid.uuid4}
+
+            part = Reference(Strategy.NEW_VERSION)
+            live_part = Reference(Strategy.LIVE_REFERENCE)
+
+            def on_revert(self, working, version):
+                seen["saved_name"] = type(working).objects.get(pk=working.pk).name
+
+        working = make_widget(models)
+        version = working.create_new_version()
+        working.name = "edited"
+        working.save()
+
+        Observed().revert(working, version)
+
+        assert seen["saved_name"] == "widget"

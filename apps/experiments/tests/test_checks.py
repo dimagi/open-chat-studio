@@ -31,7 +31,7 @@ class Carried(Member):
         pass
 
 
-def bridge(working, other, operation):
+def bridge(working, other, operation, context):
     return None
 
 
@@ -85,19 +85,18 @@ class TestSpecChecks:
             "ThrowawaySpec: experiments.Experiment.consent_form",
         }
 
-    def test_E002_an_undeclared_one_to_one_reference(self):
-        """A trigger's `action` is a one-to-one field to a versioned model."""
+    def test_E002_leaves_identity_references_alone(self):
+        """The `working_version` self-reference is identity, not content."""
+        assert "versioning.E002" not in ids(declare(**complete_members()))
+
+    def test_E002_counts_a_one_to_one_field(self):
+        """A trigger's `action` is a one-to-one to a versioned model; cloned undeclared it would copy the id."""
         trigger = apps.get_model("events", "StaticTrigger")
         identity = frozenset(field.name for field in trigger._meta.concrete_fields) - {"action"}
 
         spec_cls = declare(model="events.StaticTrigger", identity_fields=identity)
 
-        assert [message for _, message in findings(spec_cls) if "StaticTrigger.action points at" in message]
-        assert ids(spec_cls) == ["versioning.E002"]
-
-    def test_E002_leaves_identity_references_alone(self):
-        """The `working_version` self-reference is identity, not content."""
-        assert "versioning.E002" not in ids(declare(**complete_members()))
+        assert [code for code, _ in findings(spec_cls)] == ["versioning.E002"]
 
     def test_E003_a_member_reads_before_anyone_provides(self):
         spec_cls = declare(
