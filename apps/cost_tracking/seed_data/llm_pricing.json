@@ -2454,5 +2454,27 @@
         "unit_price": "0.00015"
       }
     ]
+  },
+  {
+    "provider_type": "openai",
+    "model_name": "gpt-6.3-astra",
+    "rules": [
+      {
+        "service_kind": "llm_input",
+        "unit_price": "0.008"
+      },
+      {
+        "service_kind": "llm_output",
+        "unit_price": "0.04"
+      },
+      {
+        "service_kind": "llm_cached_input",
+        "unit_price": "0.0004"
+      },
+      {
+        "service_kind": "llm_cache_write",
+        "unit_price": "0.01"
+      }
+    ]
   }
 ]
