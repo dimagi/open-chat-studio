@@ -80,6 +80,29 @@ def test_cursor_resumes_and_is_kept_once_caught_up(team, client):
 
 
 @pytest.mark.django_db()
+def test_paging_across_chats_returns_each_message_once_in_order(team, client):
+    sessions = [_session(team) for _ in range(3)]
+    for minutes in (0, 1, 1, 2):
+        for session in sessions:
+            _message(session, minutes=minutes)
+    expected = list(
+        ChatMessage.objects.filter(chat__experiment_session__team=team)
+        .order_by("updated_at", "id")
+        .values_list("id", flat=True)
+    )
+
+    seen, cursor = [], None
+    while True:
+        page = client.get(URL, {"limit": 5, **({"cursor": cursor} if cursor else {})}).json()
+        seen += [row["id"] for row in page["results"]]
+        cursor = page["cursor"]
+        if not page["has_more"]:
+            break
+
+    assert seen == expected
+
+
+@pytest.mark.django_db()
 def test_messages_inside_the_settle_window_are_held_back(team, client):
     session = _session(team)
     settled = _message(session)

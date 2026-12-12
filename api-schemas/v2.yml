@@ -5991,8 +5991,7 @@ tags:
   description: Discover the node types a pipeline may contain and the resource ids
     it may reference, and edit a chatbot's pipeline a node at a time.
 - name: Sessions
-  description: Pull a team's sessions and messages incrementally, so an external system
-    can keep a copy in sync without re-reading everything.
+  description: Read and manage chatbot sessions, their state, tags and messages.
 - name: Source Material
   description: List, create, update and archive the source material that pipeline
     nodes draw on.
