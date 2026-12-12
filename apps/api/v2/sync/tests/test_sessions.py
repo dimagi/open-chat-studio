@@ -1,5 +1,7 @@
 """GET /api/v2/sessions/: incremental, team-scoped session sync (ADR-0072)."""
 
+import base64
+import json
 from datetime import timedelta
 
 import pytest
@@ -264,6 +266,20 @@ def test_machine_token_keeps_reading_an_allowed_chatbot_after_it_is_archived(tea
 @pytest.mark.django_db()
 def test_invalid_cursor_is_a_400(client):
     assert client.get(URL, {"cursor": "not-a-cursor"}).status_code == 400
+
+
+@pytest.mark.django_db()
+def test_a_cursor_without_a_utc_offset_is_a_400(team, client):
+    _session(team)
+    _session(team, minutes=1)
+    keyset = json.loads(base64.b64decode(client.get(URL, {"limit": 1}).json()["cursor"]))
+    keyset["updated_at"] = "2020-01-01T00:00:00"
+    cursor = base64.b64encode(json.dumps(keyset).encode()).decode()
+
+    response = client.get(URL, {"limit": 1, "cursor": cursor})
+
+    assert response.status_code == 400
+    assert response.json() == ["Invalid pagination cursor."]
 
 
 @pytest.mark.django_db()
