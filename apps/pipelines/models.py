@@ -390,12 +390,18 @@ class Pipeline(BaseTeamModel, VersionsMixin):
 
         Node ids are regenerated the same way ``create_new_version(is_copy=True)`` does it, so the two
         pipelines never share a flow_id. Params are taken verbatim and keep pointing at the source's
-        working records.
+        working records. Both rows are locked first, as the builder's saves lock them, so the graph and
+        node rows are read and written as one saved state.
         """
-        node_types = dict(source.node_set.values_list("flow_id", "type"))
+        rows = Pipeline.objects.select_for_update().filter(pk__in=[self.pk, source.pk]).order_by("pk")
+        locked = {pipeline.pk: pipeline for pipeline in rows}
+        source = locked[source.pk]
+        self.edit_revision = locked[self.pk].edit_revision
+        source_nodes = list(source.node_set.prefetch_related("collection_indexes", "custom_action_operations"))
+        node_types = {node.flow_id: node.type for node in source_nodes}
         data, id_mapping = duplicate_pipeline_with_new_ids(source.data, node_types)
         node_data: dict[str, FlowNode | None] = {}
-        for source_node in source.node_set.prefetch_related("collection_indexes", "custom_action_operations"):
+        for source_node in source_nodes:
             flow_node = source_node.to_flow_node()
             new_id = id_mapping[source_node.flow_id]
             flow_node.id = flow_node.data.id = new_id

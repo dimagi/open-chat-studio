@@ -3,7 +3,7 @@ from field_audit.models import AuditAction
 
 from apps.events.models import EventActionType, StaticTriggerType
 from apps.experiments.models import Experiment
-from apps.pipelines.models import Node
+from apps.pipelines.models import Node, Pipeline
 from apps.pipelines.nodes.nodes import LLMResponseWithPrompt
 from apps.pipelines.tests.utils import (
     create_pipeline_model,
@@ -206,3 +206,20 @@ def test_overwrite_rejects_a_copy_archived_before_it_started():
     with pytest.raises(ValueError, match="archived chatbot"):
         loaded_before_archive.overwrite_from_source()
     assert Experiment.objects.get_all().get(pk=copy.pk).is_archived
+
+
+@pytest.mark.django_db()
+def test_overwrite_copies_the_source_graph_as_saved_not_as_loaded():
+    source, nodes = _source_with_pipeline()
+    copy = source.create_new_version(is_copy=True, name="Test bot")
+    loaded_before_edit = Pipeline.objects.get(pk=source.pipeline_id)
+    llm = nodes[1]["params"]
+    extra = llm_response_with_prompt_node(llm["llm_provider_id"], llm["llm_provider_model_id"])
+    create_pipeline_model([nodes[0], nodes[1], extra, nodes[2]], pipeline=source.pipeline)
+
+    copy.pipeline.replace_with_copy_of(loaded_before_edit)
+
+    copy.pipeline.refresh_from_db()
+    edges = copy.pipeline.data["edges"]
+    assert len(edges) == len(source.pipeline.data["edges"]) == 3
+    assert {end for edge in edges for end in (edge["source"], edge["target"])} == set(copy.pipeline.node_ids)
