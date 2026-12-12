@@ -36,7 +36,12 @@ from apps.pipelines.nodes.history_middleware import (
     SummarizeHistoryMiddleware,
     TruncateTokensHistoryMiddleware,
 )
-from apps.pipelines.repository import ORMRepository, RepositoryLookupError, get_prefetched_llm_provider_model
+from apps.pipelines.repository import (
+    ORMRepository,
+    RepositoryLookupError,
+    get_llm_provider_type,
+    get_prefetched_llm_provider_model,
+)
 from apps.service_providers.exceptions import ServiceProviderConfigError
 from apps.service_providers.llm_service import LlmService
 from apps.service_providers.llm_service.decision_backend import DecisionBackend
@@ -44,7 +49,7 @@ from apps.service_providers.llm_service.default_models import LLM_MODEL_PARAMETE
 from apps.service_providers.llm_service.model_parameters import BasicParameters
 from apps.service_providers.llm_service.retry import with_llm_retry
 from apps.service_providers.llm_service.structured_output import NoStructuredOutputError, structured_output_runnable
-from apps.service_providers.models import LlmProviderModel
+from apps.service_providers.models import LlmProviderModel, LlmProviderTypes
 from apps.utils.json import dict_to_json_schema
 from apps.utils.schema_utils import VALID_PROPERTY_NAME_PATTERN, create_model_with_sanitized_names
 
@@ -163,7 +168,12 @@ class LLMResponseMixin(BaseModel):
         """Raise when this node cannot call `model`."""
         if self.model_use == ModelUse.chat and not model.supports_chat:
             raise PydanticCustomError("invalid_model", DECISION_ONLY_MODEL_MESSAGE, {"field": "llm_provider_model_id"})
-        if not model.supports_chat and not _provider_answers_decisions(self.llm_provider_id):
+        try:
+            provider_type = LlmProviderTypes[get_llm_provider_type(self.llm_provider_id)]
+        except (RepositoryLookupError, KeyError):
+            # A provider that cannot be loaded is reported when the node runs.
+            return
+        if not model.supports_chat and not provider_type.has_decision_backend:
             raise PydanticCustomError("invalid_provider", NO_DECISION_BACKEND_MESSAGE, {"field": "llm_provider_id"})
 
     def get_llm_service(self) -> LlmService:
@@ -197,14 +207,6 @@ HISTORY_TYPE_DESCRIPTION = (
     "remembers just this node's own turns; `named` shares one history between every node set "
     "to the same `history_name`; `global` uses the participant's whole conversation."
 )
-
-
-def _provider_answers_decisions(llm_provider_id: int) -> bool:
-    """Whether the provider has a decision backend. A provider that cannot be loaded is reported when the node runs."""
-    try:
-        return ORMRepository().get_llm_service(llm_provider_id).get_decision_backend() is not None
-    except (RepositoryLookupError, ServiceProviderConfigError):
-        return True
 
 
 class HistoryMixin(LLMResponseMixin):

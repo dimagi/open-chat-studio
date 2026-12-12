@@ -132,6 +132,11 @@ class LlmProviderTypes(LlmProviderType, Enum):
         return self not in (LlmProviderTypes.voyage, LlmProviderTypes.jev)
 
     @property
+    def has_decision_backend(self) -> bool:
+        """Whether this type's `LlmService.get_decision_backend` returns a backend for decision models."""
+        return self is LlmProviderTypes.jev
+
+    @property
     def form_cls(self) -> type["ProviderTypeConfigForm"]:
         from apps.service_providers import forms  # noqa: PLC0415 - circular: forms imports models
 
