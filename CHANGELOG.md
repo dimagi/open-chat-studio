@@ -54,6 +54,12 @@ version section when a release is cut.
   a build fails, drop every index it got to, valid or not, before rerunning it:
   `DROP INDEX CONCURRENTLY IF EXISTS` on `participant_identifier_upper_trgm_idx`,
   `participant_name_upper_trgm_idx` and `participant_remote_id_idx`.
+- `analysis.0015` drops the Session Analysis tables (`analysis_transcriptanalysis`,
+  `analysis_transcriptanalysis_sessions` and `analysis_analysisquery`) and their content types and
+  permissions. Every stored transcript analysis is deleted; reversing the migration recreates
+  the tables empty. While the previous release is still serving, deleting a session, chatbot,
+  LLM provider or team fails, because its delete cascade still reaches the dropped tables. Stop the
+  previous release before migrating if that window matters.
 
 ### Deprecations and removals
 - The legacy web chat (public `/start/` links, invitations, the server-rendered chat page and the
@@ -71,6 +77,10 @@ version section when a release is cut.
 - Message `metadata` in the sessions API no longer has `cited_files` or `generated_files` keys.
   The file ids they held are under `ocs_attachment_file_ids`. The message's `attachments` field
   still lists every attached file. (#1901)
+- The Session Analysis feature (transcript analyses, behind `flag_session-analysis`) is removed,
+  along with its `/analysis/` pages and the `transcript_analyses` and `analysis_queries` resources
+  of the team export API (`/api/export/`). The orphaned `flag_session-analysis` row can be deleted
+  in `/admin/flags/`.
 
 ### Configuration
 <!-- Every new, renamed, retyped or removed setting that can be configured through

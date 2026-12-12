@@ -40,8 +40,6 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 from django_tables2 import SingleTableView
 
-from apps.analysis.const import LANGUAGE_CHOICES
-from apps.analysis.translation import translate_messages_with_llm
 from apps.annotations.models import CustomTaggedItem, Tag, UserComment
 from apps.channels.datamodels import Attachment
 from apps.channels.exceptions import ChannelDisabledException
@@ -85,6 +83,7 @@ from apps.experiments.tasks import (
     async_export_chat,
     get_response_for_webchat_task,
 )
+from apps.experiments.translation import LANGUAGE_CHOICES, translate_messages_with_llm
 from apps.files.content_type import read_sample
 from apps.files.models import File, FilePurpose
 from apps.service_providers.file_limits import blocked_file_reason
