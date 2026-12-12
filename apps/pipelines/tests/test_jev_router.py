@@ -371,6 +371,24 @@ def test_only_the_router_accepts_a_jev_provider(jev_ids, node_class, params):
         node_class(node_id="node", django_node=None, name="node", **jev_ids, **params)
 
 
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda ids: LLMResponse(node_id="node", django_node=None, name="node", **ids), id="llm-response"),
+        pytest.param(lambda ids: _router(ids, None), id="router"),
+    ],
+)
+def test_a_jev_provider_with_a_chat_model_is_refused(jev_ids, build):
+    """The API can pair any provider with any model; Jev cannot run a chat model."""
+    chat_model = LlmProviderModelFactory.create(type="openai", name="gpt-4o")
+    ids = {**jev_ids, "llm_provider_model_id": chat_model.id}
+
+    with pytest.raises(PydanticValidationError, match="only answers decision questions") as excinfo:
+        build(ids)
+
+    assert excinfo.value.errors()[0]["ctx"]["field"] == "llm_provider_id"
+
+
 def test_the_router_accepts_a_jev_provider(jev_ids, session):
     assert _router(jev_ids, session).llm_provider_id == jev_ids["llm_provider_id"]
 

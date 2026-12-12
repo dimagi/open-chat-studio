@@ -45,7 +45,7 @@ from apps.pipelines.repository import (
 from apps.service_providers.exceptions import ServiceProviderConfigError
 from apps.service_providers.llm_service import LlmService
 from apps.service_providers.llm_service.decision_backend import DecisionBackend
-from apps.service_providers.llm_service.default_models import LLM_MODEL_PARAMETERS
+from apps.service_providers.llm_service.default_models import DECISION_ONLY_TYPES, LLM_MODEL_PARAMETERS
 from apps.service_providers.llm_service.model_parameters import BasicParameters
 from apps.service_providers.llm_service.retry import with_llm_retry
 from apps.service_providers.llm_service.structured_output import NoStructuredOutputError, structured_output_runnable
@@ -90,6 +90,7 @@ class OutputMessageTagMixin(BaseModel):
 
 DECISION_ONLY_MODEL_MESSAGE = "This model only makes decisions, so only the LLM Router node can use it"
 NO_DECISION_BACKEND_MESSAGE = "The selected provider cannot answer decision questions"
+DECISION_ONLY_PROVIDER_MESSAGE = "The selected provider only answers decision questions, so it needs a decision model"
 
 
 def llm_provider_id_field(model_use: ModelUse = ModelUse.chat) -> Any:
@@ -173,6 +174,8 @@ class LLMResponseMixin(BaseModel):
         except (RepositoryLookupError, KeyError):
             # A provider that cannot be loaded is reported when the node runs.
             return
+        if model.supports_chat and provider_type.slug in DECISION_ONLY_TYPES:
+            raise PydanticCustomError("invalid_provider", DECISION_ONLY_PROVIDER_MESSAGE, {"field": "llm_provider_id"})
         if not model.supports_chat and not provider_type.has_decision_backend:
             raise PydanticCustomError("invalid_provider", NO_DECISION_BACKEND_MESSAGE, {"field": "llm_provider_id"})
 
