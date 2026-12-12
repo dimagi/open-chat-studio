@@ -4,11 +4,9 @@ from django.apps import apps
 from django.core import checks
 from django.core.exceptions import FieldDoesNotExist
 
-from .versioning import Member, OwnedSet, Reference, Strategy, VersionsMixin, VersionSpec
+from .versioning import Reference, Strategy, VersionsMixin, VersionSpec
 
 FAMILY_COLUMNS = ("working_version", "is_archived")
-# Models that predate the check; each leaves this set when it gets the columns or a spec clones it privately.
-KNOWN_WITHOUT_FAMILY_COLUMNS = frozenset({"custom_actions.customactionoperation", "events.eventaction"})
 
 
 @checks.register(checks.Tags.models)
@@ -28,9 +26,7 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
     except (LookupError, ValueError):
         return [_error(spec_cls, f"Meta.model {label!r} does not resolve to a model", "E004")]
 
-    fields = model._meta.get_fields()
-    forward = {field.name: field for field in fields if not (field.is_relation and field.auto_created)}
-    accessors = {field.get_accessor_name() for field in fields if field.is_relation and field.auto_created} - {None}
+    forward = {field.name for field in model._meta.get_fields() if not (field.is_relation and field.auto_created)}
     messages: list[checks.CheckMessage] = []
 
     identity = frozenset(getattr(spec_cls.Meta, "identity_fields", ()))
@@ -38,7 +34,7 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
     for attribute, names in (("identity_fields", identity), ("regenerated_fields", regenerated.keys())):
         messages.extend(
             _error(spec_cls, f"Meta.{attribute} names {name!r}, which is not a field of {label}", "E004")
-            for name in sorted(names - forward.keys())
+            for name in sorted(names - forward)
         )
     messages.extend(
         _error(
@@ -47,17 +43,23 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
             "regenerated on every snapshot and copied back by a revert",
             "E004",
         )
-        for name in sorted((regenerated.keys() & forward.keys()) - identity)
+        for name in sorted((regenerated.keys() & forward) - identity)
     )
 
+    owner_field = getattr(spec_cls.Meta, "owner_field", None)
+    if owner_field and not any(f.name == owner_field and f.many_to_one for f in model._meta.concrete_fields):
+        messages.append(
+            _error(spec_cls, f"Meta.owner_field names {owner_field!r}, which is not a foreign key of {label}", "E004")
+        )
+
     for member in spec_cls.members:
-        messages.extend(_check_member_names(spec_cls, member, label, forward, accessors))
+        messages.extend(_error(spec_cls, message, code) for code, message in member.check(model))
 
     declared = {member.name for member in spec_cls.members}
     for field in model._meta.concrete_fields:
         target = field.related_model
-        references = field.many_to_one or field.one_to_one
-        if not (references and isinstance(target, type) and issubclass(target, VersionsMixin)):
+        versioned = isinstance(target, type) and issubclass(target, VersionsMixin)
+        if not ((field.many_to_one or field.one_to_one) and versioned):
             continue
         if field.name in identity or field.name in declared:
             continue
@@ -70,10 +72,11 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
             )
         )
 
+    # Execution order: a member that travels before the clone's first save runs ahead of the others.
     provided: set[str] = set()
-    for member in spec_cls.members:
+    for member in sorted(spec_cls.members, key=lambda member: not member.travels_before_insert(model)):
         messages.extend(
-            _error(spec_cls, f"{member.name} reads {key!r}, which no earlier member provides", "E003")
+            _error(spec_cls, f"{member.name} reads {key!r}, which no member run before it provides", "E003")
             for key in member.reads
             if key not in provided
         )
@@ -82,41 +85,8 @@ def check_spec(spec_cls: type[VersionSpec]) -> list[checks.CheckMessage]:
     return messages
 
 
-def _check_member_names(spec_cls, member: Member, label: str, forward: dict, accessors: set[str]) -> list:
-    if isinstance(member, Reference):
-        field = forward.get(member.name)
-        if field is None or not (field.many_to_one or field.one_to_one):
-            return [
-                _error(spec_cls, f"{member.name} is declared a Reference but is not a foreign key of {label}", "E001")
-            ]
-        return []
-    if isinstance(member, OwnedSet):
-        return [
-            _error(spec_cls, f"{member.name} covers {accessor!r}, which is not a related accessor of {label}", "E001")
-            for accessor in member.accessors
-            if accessor not in accessors
-        ]
-    unimplemented = [
-        operation
-        for operation in ("publish", "copy", "revert")
-        if getattr(type(member), operation) is getattr(Member, operation)
-    ]
-    if unimplemented:
-        return [
-            _error(
-                spec_cls,
-                f"{member.name} is a {type(member).__name__} that does not implement {', '.join(unimplemented)}; "
-                "declare a Reference or an OwnedSet",
-                "E001",
-            )
-        ]
-    if member.name not in forward and member.name not in accessors:
-        return [_error(spec_cls, f"{member.name} is not a field or related accessor of {label}", "E001")]
-    return []
-
-
 def check_versioned_models() -> list[checks.CheckMessage]:
-    """W001: a versioned model without the family columns, unless a spec clones it privately."""
+    """E005: a versioned model without the family columns, unless a spec clones it privately."""
     privately_cloned = {
         _referenced_label(spec_cls.Meta.model, member.name)
         for spec_cls in VersionSpec.registry.values()
@@ -125,18 +95,17 @@ def check_versioned_models() -> list[checks.CheckMessage]:
     }
     messages: list[checks.CheckMessage] = []
     for model in apps.get_models():
-        exempt = privately_cloned | KNOWN_WITHOUT_FAMILY_COLUMNS
-        if not issubclass(model, VersionsMixin) or model._meta.label_lower in exempt:
+        if not issubclass(model, VersionsMixin) or model._meta.label_lower in privately_cloned:
             continue
         present = {field.name for field in model._meta.concrete_fields}
         missing = [column for column in FAMILY_COLUMNS if column not in present]
         if missing:
             messages.append(
-                checks.Warning(
+                checks.Error(
                     f"{model._meta.label} mixes in VersionsMixin without {', '.join(missing)}, which the "
-                    "inherited archive and family helpers read",
+                    "inherited archive and family helpers read; declare it a private clone of its owner or add them",
                     obj=model,
-                    id="versioning.W001",
+                    id="versioning.E005",
                 )
             )
     return messages

@@ -985,9 +985,7 @@ class TestExperimentModel:
             working_trigger = copied_trigger.working_version
             assert working_trigger is not None
             assert working_trigger in original_triggers
-            # Timeout triggers leave the two out of version comparison; static triggers do not.
-            rewired = {"action", "experiment"} - set(working_trigger.get_fields_to_exclude())
-            assert_snapshot(working_trigger, copied_trigger, changed=rewired)
+            assert_snapshot(working_trigger, copied_trigger, changed={"action"})
             assert copied_trigger.experiment_id == new_version.id
             assert copied_trigger.action_id != working_trigger.action_id
 
@@ -1357,3 +1355,13 @@ class TestParticipantStr:
         participant = Participant(name="")
         participant.identifier = f"anon:{participant.public_id}"
         assert str(participant) == f"Anonymous [{str(participant.public_id)[:6]}]"
+
+
+@pytest.mark.django_db()
+def test_a_copy_takes_the_description_it_is_given():
+    experiment = ExperimentFactory.create()
+
+    described = experiment.create_new_version(is_copy=True, version_description="Reviewed copy")
+    plain = experiment.create_new_version(is_copy=True)
+
+    assert (described.version_description, plain.version_description) == ("Reviewed copy", "")
