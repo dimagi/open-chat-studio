@@ -236,7 +236,7 @@ class LangFuseTracer(Tracer):
         except Exception:
             logger.exception("Failed to update Langfuse span state for span %s", context.name)
 
-    def get_langchain_callback(self) -> BaseCallbackHandler | None:  # ty: ignore[invalid-method-override]
+    def get_langchain_callback(self) -> BaseCallbackHandler | None:  # ty: ignore[incompatible-method-override]
         if not self.ready:
             raise ServiceReentryException("Service does not support reentrant use.")
 

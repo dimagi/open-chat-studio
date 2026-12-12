@@ -76,7 +76,7 @@ class CollectionHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templat
     template_name = "generic/object_home.html"
     permission_required = "documents.view_collection"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         return {
             "active_tab": "collections",
             "title": "Collections",
@@ -183,7 +183,7 @@ class QueryView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, TemplateView
     template_name = "documents/collection_query_view.html"
     permission_required = "documents.view_collection"
 
-    def get_context_data(  # ty: ignore[invalid-method-override]
+    def get_context_data(  # ty: ignore[incompatible-method-override]
         self,
         team_slug: str,
         pk: str,
@@ -634,7 +634,7 @@ def download_collection_files(request, team_slug: str, pk: int):
     return render(request, "documents/partials/download_progress.html", context)
 
 
-class CollectionTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class CollectionTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = Collection
     table_class = CollectionsTable
     template_name = "table/single_table.html"

@@ -1,6 +1,6 @@
 from django import forms
 from django.conf import settings
-from django.contrib.postgres.forms import SimpleArrayField  # ty: ignore[unresolved-import]
+from django.contrib.postgres.forms import SimpleArrayField  # ty: ignore[import-not-found]
 from django.urls import reverse
 
 from apps.channels.models import CredentialMode, ExperimentChannel

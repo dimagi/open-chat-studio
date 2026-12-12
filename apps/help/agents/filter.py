@@ -13,6 +13,7 @@ from apps.help.agent import build_system_agent
 from apps.help.base import BaseHelpAgent
 from apps.help.registry import register_agent
 from apps.teams.models import Team
+from apps.users.models import CustomUser
 from apps.web.dynamic_filters.base import (
     ChoiceColumnFilter,
     MultiColumnFilter,
@@ -44,7 +45,11 @@ def _get_team(team_id: int) -> Team:
         raise ValueError(f"Team with id {team_id} not found") from e
 
 
-def make_get_options_tool(filter_class, team):
+def _get_user(user_id: int | None) -> CustomUser | None:
+    return CustomUser.objects.filter(id=user_id).first() if user_id is not None else None
+
+
+def make_get_options_tool(filter_class, team, user=None):
     """Return a LangChain tool that fetches options for a choice filter parameter.
 
     The tool is closed over filter_class and team so it can call prepare(team)
@@ -69,7 +74,7 @@ def make_get_options_tool(filter_class, team):
             On error, returns {'error': '<message>'}.
         """
         filter_component = next(
-            (f for f in filter_class.available_filters(team) if f.query_param == param),
+            (f for f in filter_class.available_filters(team, user) if f.query_param == param),
             None,
         )
         if filter_component is None:
@@ -123,6 +128,7 @@ class FilterInput(BaseModel):
     query: str
     filter_slug: str
     team_id: int
+    user_id: int | None = None
 
 
 class FilterOutput(BaseModel):
@@ -137,12 +143,14 @@ class FilterAgent(BaseHelpAgent[FilterInput, FilterOutput]):
     @classmethod
     def get_system_prompt(cls, input: FilterInput) -> str:
         return cls._build_system_prompt(
-            filter_class=_get_filter_class(input.filter_slug), team=_get_team(input.team_id)
+            filter_class=_get_filter_class(input.filter_slug),
+            team=_get_team(input.team_id),
+            user=_get_user(input.user_id),
         )
 
     @classmethod
-    def _build_system_prompt(cls, *, filter_class: type[MultiColumnFilter], team: Team) -> str:
-        schema = get_filter_schema(filter_class, team=team)
+    def _build_system_prompt(cls, *, filter_class: type[MultiColumnFilter], team: Team, user=None) -> str:
+        schema = get_filter_schema(filter_class, team=team, user=user)
         template = _get_system_prompt()
         return template.format(schema=json.dumps(schema, indent=2), date_range_column=filter_class.date_range_column)
 
@@ -153,11 +161,12 @@ class FilterAgent(BaseHelpAgent[FilterInput, FilterOutput]):
     def run(self) -> FilterOutput:
         filter_class = _get_filter_class(self.input.filter_slug)
         team = _get_team(self.input.team_id)
-        options_tool = make_get_options_tool(filter_class, team)
+        user = _get_user(self.input.user_id)
+        options_tool = make_get_options_tool(filter_class, team, user)
         with self._trace({"query": self.get_user_message(self.input)}) as trace_config:
             agent = build_system_agent(
                 self.mode,
-                self._build_system_prompt(filter_class=filter_class, team=team),
+                self._build_system_prompt(filter_class=filter_class, team=team, user=user),
                 tools=[options_tool],
                 response_format=self._get_output_type(),
             )
@@ -166,14 +175,16 @@ class FilterAgent(BaseHelpAgent[FilterInput, FilterOutput]):
                 config=trace_config,
             )
         output = self.parse_response(response)
-        return FilterOutput(filters=_drop_unsupported_operators(output.filters, filter_class=filter_class, team=team))
+        return FilterOutput(
+            filters=_drop_unsupported_operators(output.filters, filter_class=filter_class, team=team, user=user)
+        )
 
 
 def _drop_unsupported_operators(
-    filters: list[ColumnFilterData], *, filter_class: type[MultiColumnFilter], team: Team
+    filters: list[ColumnFilterData], *, filter_class: type[MultiColumnFilter], team: Team, user=None
 ) -> list[ColumnFilterData]:
     """Drop filters whose operator the column does not offer. The model can ignore the operators in its prompt."""
-    columns = filter_class.available_filters(team)
+    columns = filter_class.available_filters(team, user)
     operators_by_column = {f.query_param: {op.value for op in f.operators} for f in columns}
     kept = []
     for item in filters:

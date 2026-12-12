@@ -1,4 +1,5 @@
 from django.contrib.contenttypes.models import ContentType
+from django.core.cache import cache
 from django.db import transaction
 from django.db.models import DateTimeField, F, OuterRef, Q, Subquery
 from django.utils import timezone
@@ -14,6 +15,8 @@ from apps.events.tasks import enqueue_static_triggers
 from apps.usage_metrics.filters import activity_sessions
 
 from .models import Experiment, ExperimentSession, Participant, SessionStatus
+
+WIDGET_SESSION_CACHE_TTL = 300
 
 
 def start_experiment_session(
@@ -165,3 +168,39 @@ def touch_rows_tagged_with(tag) -> None:
     chat_ids = tagged.filter(content_type=ContentType.objects.get_for_model(Chat)).values("object_id")
     ChatMessage.objects.filter(pk__in=message_ids).update(updated_at=now)
     ExperimentSession.objects.filter(chat_id__in=chat_ids).update(updated_at=now)
+
+
+def _get_experiment_session_cache_key(session_id: str) -> str:
+    """Generate cache key for widget session."""
+    return f"WIDGET_SESSION:{session_id}"
+
+
+def delete_experiment_session_cached(session_id: str) -> None:
+    """Invalidate widget session cache."""
+    if session_id:
+        cache.delete(_get_experiment_session_cache_key(session_id))
+
+
+def get_experiment_session_cached(session_id: str) -> ExperimentSession | None:
+    """
+    Get widget session from cache or database.
+
+    Returns cached session if available, otherwise fetches from database
+    and caches the result.
+    """
+    if not session_id:
+        return None
+
+    cache_key = _get_experiment_session_cache_key(session_id)
+
+    if session := cache.get(cache_key):
+        return session
+
+    try:
+        session = ExperimentSession.objects.select_related(
+            "experiment_channel", "experiment", "participant", "team"
+        ).get(external_id=session_id, experiment__is_archived=False)
+        cache.set(cache_key, session, WIDGET_SESSION_CACHE_TTL)
+        return session
+    except ExperimentSession.DoesNotExist:
+        return None

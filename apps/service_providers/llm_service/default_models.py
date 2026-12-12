@@ -86,13 +86,6 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("claude-opus-4-7", k(1000), parameters=ClaudeOpus47Parameters),
         Model("claude-opus-4-6", k(200), is_translation_default=True, parameters=ClaudeOpus46Parameters),
         Model("claude-sonnet-4-6", 1000000, is_default=True, parameters=ClaudeSonnet46Parameters),
-        Model(
-            "claude-sonnet-4-5-20250929",
-            k(200),
-            deprecated=True,
-            replacement="claude-sonnet-4-6",
-            parameters=AnthropicReasoningParameters,
-        ),
         Model("claude-haiku-4-5-20251001", k(200), parameters=AnthropicReasoningParameters),
         Model("claude-opus-4-5-20251101", k(200), parameters=AnthropicReasoningParameters),
     ],
@@ -151,16 +144,12 @@ DEFAULT_LLM_PROVIDER_MODELS = {
     "deepseek": [
         # DeepSeek-V4.1-Flash (llm-stats id `deepseek-v4.1-flash`). api.deepseek.com serves it as
         # `deepseek-flash`; the two dated names below are still accepted but now route here.
-        Model("deepseek-flash", 1000000),
-        # llm-stats lists this model under its open-weights name (deepseek-v4-flash-0731), but
-        # api.deepseek.com only serves the undated alias, which is what we have to send.
-        Model("deepseek-v4-flash", 1000000, is_default=True),
+        Model("deepseek-flash", 1000000, is_default=True),
+        Model("deepseek-v4-flash", 1000000, deprecated=True, replacement="deepseek-flash"),
         Model("deepseek-v4-pro", 1000000, is_translation_default=True),
-        # Experimental vision variant of deepseek-v4-flash. Same 1M context and text rates as
-        # the base model; images are tokenised by dimension and billed as input tokens.
-        Model("deepseek-v4-flash-vision-exp", 1000000),
-        Model("deepseek-chat", 128000, deprecated=True, replacement="deepseek-v4-flash"),
-        Model("deepseek-reasoner", 128000, deprecated=True, replacement="deepseek-v4-flash"),
+        Model("deepseek-v4-flash-vision-exp", 1000000, deprecated=True, replacement="deepseek-flash"),
+        Model("deepseek-chat", 128000, deprecated=True, replacement="deepseek-flash"),
+        Model("deepseek-reasoner", 128000, deprecated=True, replacement="deepseek-flash"),
     ],
     "minimax": [
         Model("MiniMax-M3", k(1000), is_default=True),
@@ -226,6 +215,7 @@ DELETED_MODELS = [
     ("anthropic", "claude-3-5-haiku-latest", "claude-haiku-4-5-20251001"),
     ("anthropic", "claude-3-7-sonnet-20250219", "claude-sonnet-4-6"),
     ("anthropic", "claude-opus-4-20250514", "claude-opus-4-8"),
+    ("anthropic", "claude-sonnet-4-5-20250929", "claude-sonnet-4-6"),
     # OpenAI
     ("openai", "o1-preview"),
     ("openai", "o1-mini"),
@@ -513,6 +503,10 @@ def _get_or_create_custom_model(team_object, key, global_model, existing_custom_
 
 
 def _update_pipeline_node_param(node, param_name, param_value):
-    # Node rows own node params (ADR-0046); pipeline.data holds layout only.
-    node.params[param_name] = param_value
-    node.set_params(node.params)
+    """Update one pipeline node setting while preserving relation-backed resource selections."""
+    # Node rows own ordinary params and relation-backed resources (ADR-0046); pipeline.data holds layout only.
+    node = Node._base_manager.select_for_update().get(pk=node.pk)
+    params = Node.params_to_store(node.runtime_params())
+    params.update(node.resource_params())
+    params[param_name] = param_value
+    node.set_params(params)

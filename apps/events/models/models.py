@@ -151,7 +151,7 @@ class StaticTrigger(BaseModel, VersionsMixin):
         return result
 
     @transaction.atomic()
-    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[incompatible-method-override]
         """Create a duplicate and assign the `new_experiment` to it. Also duplicate all EventActions"""
         new_instance = super().create_new_version(save=False, is_copy=is_copy)
         new_instance.experiment = new_experiment
@@ -225,7 +225,7 @@ class TimeoutTrigger(BaseModel, VersionsMixin):
         super().save(*args, **kwargs)
 
     @transaction.atomic()
-    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[invalid-method-override]
+    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[incompatible-method-override]
         """Create a duplicate and assign the `new_experiment` to it. Also duplicate all EventActions"""
         config_changed_at = self.config_changed_at
         new_instance = super().create_new_version(save=False, is_copy=is_copy)
