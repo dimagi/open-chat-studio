@@ -4,6 +4,7 @@ import json
 
 from django.db import transaction
 from django.http import HttpResponse
+from django.utils.http import content_disposition_header  # ty: ignore[missing-module-member]
 
 from apps.channels.models import ChannelPlatform
 from apps.experiments.models import Participant, ParticipantData
@@ -108,7 +109,7 @@ def export_participant_data_to_response(team, experiment, participants_query):
     filename = f"participants_{team.slug}"
     if experiment:
         filename += f"_{experiment.name}"
-    response["Content-Disposition"] = f'attachment; filename="{filename}.csv"'
+    response["Content-Disposition"] = content_disposition_header(True, f"{filename}.csv")
 
     # Get all unique data keys for experiment if specified
     data_keys = set()
