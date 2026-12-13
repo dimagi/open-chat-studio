@@ -15,7 +15,9 @@ Relationships:
 - CycleA <-> CycleB (PROTECT both ways, for deletion-order cycle tests)
 
 Versioned models (`BaseModel` + `VersionsMixin`, no spec of their own; tests bind throwaway specs):
-- VersionedWidget -> VersionedPart twice (`part`, `live_part`), a unique token to regenerate, and a JSON `params`
+- VersionedWidget -> VersionedPart twice (`part`, `live_part`) plus a one-to-one `twin`, a unique token to
+  regenerate, and a JSON `params`
+- VersionedPart -> VersionedWidget (`owner`, reverse accessor `parts`), the rows an `OwnedSet` carries
 """
 
 import uuid
@@ -99,6 +101,7 @@ class VersionedManager(VersionsObjectManagerMixin, models.Manager):
 
 class VersionedPart(BaseModel, VersionsMixin):
     name = models.CharField(max_length=100)
+    owner = models.ForeignKey("VersionedWidget", on_delete=models.CASCADE, null=True, blank=True, related_name="parts")
     working_version = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="versions"
     )
@@ -118,6 +121,7 @@ class VersionedWidget(BaseModel, VersionsMixin):
     live_part = models.ForeignKey(
         VersionedPart, on_delete=models.SET_NULL, null=True, blank=True, related_name="live_widgets"
     )
+    twin = models.OneToOneField(VersionedPart, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
     working_version = models.ForeignKey(
         "self", on_delete=models.CASCADE, null=True, blank=True, related_name="versions"
     )
