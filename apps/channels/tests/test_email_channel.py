@@ -260,19 +260,23 @@ class TestEmailRouting:
 
     @pytest.mark.parametrize("platform", [ChannelPlatform.WEB, ChannelPlatform.API], ids=["web", "api"])
     def test_in_reply_to_does_not_join_non_email_session(self, team_with_users, platform):
-        """A web or API session id in In-Reply-To must not receive the inbound email."""
+        """In-Reply-To equal to a web or API session id must not join that session.
+
+        The session is on the addressed team and the sender is its participant, so
+        the team filter and the sender check do not reject it. Only the email
+        platform filter can.
+        """
         email_channel = make_email_channel(team_with_users)
-        other_team = TeamFactory()
-        other_channel = ExperimentChannelFactory(team=other_team, platform=platform, extra_data={})
+        other_channel = ExperimentChannelFactory(team=team_with_users, platform=platform, extra_data={})
         external_id = f"session-{platform}"
         participant = Participant.objects.create(
-            team=other_team,
+            team=team_with_users,
             identifier="user@example.com",
             platform=platform,
         )
-        chat = Chat.objects.create(team=other_team, name="other chat")
+        chat = Chat.objects.create(team=team_with_users, name="other chat")
         ExperimentSession.objects.create(
-            team=other_team,
+            team=team_with_users,
             experiment=other_channel.experiment,
             experiment_channel=other_channel,
             external_id=external_id,
