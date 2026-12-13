@@ -30,7 +30,7 @@ class FlowIds(Member):
 
     def copy(self, working, copy, context: dict[str, Any]) -> None:
         node_types = dict(working.node_set.values_list("flow_id", "type"))
-        copy.data, mapping = duplicate_pipeline_with_new_ids(working.data, node_types)
+        copy.data, mapping = duplicate_pipeline_with_new_ids(copy.data, node_types)
         self._provide(context, mapping)
 
     def revert(self, working, version) -> None:
