@@ -56,6 +56,9 @@ class BaseKeyAuthentication(BaseAuthentication):
         try:
             token = UserAPIKey.objects.get_from_key(key)
         except UserAPIKey.DoesNotExist:
+            token = None
+        # get_from_key checks the hash and the revoked flag, not expiry_date.
+        if token is None or token.has_expired:
             _count_failed_credential_attempt(request)
             raise exceptions.AuthenticationFailed(_("Invalid token.")) from None
 
