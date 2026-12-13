@@ -474,8 +474,8 @@ class TestRevert:
             working.revert_to_version(working)
 
     def test_revert_keeps_the_counter_another_publisher_advanced(self, models):
-        """The save writes every column, so the row is re-read under a lock rather than written from a stale
-        instance; the lock comes before anything a member touches."""
+        """The row is re-read under a lock before anything a member touches, and the save writes the counter
+        that read returned."""
         bind_widget(**declared_references())
         working = make_widget(models)
         widget_model, _part_model = models

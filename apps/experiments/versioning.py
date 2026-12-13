@@ -1034,9 +1034,9 @@ class VersionSpec:
             raise ValueError(f"Can only revert the working version of this {name}")
         if not any_family and version.working_version_id != working.pk:
             raise ValueError(f"Can only revert to a version of this {name}")
-        # The save below writes every column, so the row is read fresh under a lock first: a stale
-        # instance would put back a counter another publisher has advanced. Taking the lock here also
-        # puts it before the locks the members take on the rows they own, the order a builder save uses.
+        # The row is re-read under a lock, so the save below writes current values to the columns a
+        # revert does not set. The lock is taken before the ones the members take on the rows they
+        # own, the order a builder save uses.
         working.refresh_from_db(from_queryset=self.model.objects.select_for_update())
         for field in self.row_fields:
             setattr(working, field.attname, deepcopy(getattr(version, field.attname)))

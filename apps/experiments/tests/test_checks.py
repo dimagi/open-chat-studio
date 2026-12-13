@@ -90,7 +90,7 @@ class TestSpecChecks:
         assert "versioning.E002" not in ids(declare(**complete_members()))
 
     def test_E002_counts_a_one_to_one_field(self):
-        """A trigger's `action` is a one-to-one to a versioned model; cloned undeclared it would copy the id."""
+        """A trigger's `action` is a one-to-one to a versioned model, so a member has to declare it."""
         trigger = apps.get_model("events", "StaticTrigger")
         identity = frozenset(field.name for field in trigger._meta.concrete_fields) - {"action"}
 
