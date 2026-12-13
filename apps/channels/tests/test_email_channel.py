@@ -226,6 +226,21 @@ class TestEmailRouting:
         assert result_channel == channel
         assert result_session == session
 
+    def test_priority_1_in_reply_to_match_without_explicit_team(self, team_with_users):
+        """The inbound handler does not pass a team; the addressed mailbox supplies it."""
+        team = team_with_users
+        channel = make_email_channel(team)
+        session = _make_session(team, channel, "<same-team@chat.openchatstudio.com>")
+
+        result_channel, result_session = get_email_experiment_channel(
+            in_reply_to="<same-team@chat.openchatstudio.com>",
+            references=[],
+            to_address="bot@chat.openchatstudio.com",
+            sender_address="user@example.com",
+        )
+        assert result_channel == channel
+        assert result_session == session
+
     def test_priority_1_rejects_mismatched_sender(self, team_with_users):
         """Session hijack prevention: spoofed In-Reply-To from wrong sender."""
         team = team_with_users
@@ -242,6 +257,54 @@ class TestEmailRouting:
         # Falls through to Priority 2 (to-address match) instead
         assert result_channel == channel
         assert result_session is None
+
+    @pytest.mark.parametrize("platform", [ChannelPlatform.WEB, ChannelPlatform.API], ids=["web", "api"])
+    def test_in_reply_to_does_not_join_non_email_session(self, team_with_users, platform):
+        """A web or API session id in In-Reply-To must not receive the inbound email."""
+        email_channel = make_email_channel(team_with_users)
+        other_team = TeamFactory()
+        other_channel = ExperimentChannelFactory(team=other_team, platform=platform, extra_data={})
+        external_id = f"session-{platform}"
+        participant = Participant.objects.create(
+            team=other_team,
+            identifier="user@example.com",
+            platform=platform,
+        )
+        chat = Chat.objects.create(team=other_team, name="other chat")
+        ExperimentSession.objects.create(
+            team=other_team,
+            experiment=other_channel.experiment,
+            experiment_channel=other_channel,
+            external_id=external_id,
+            participant=participant,
+            chat=chat,
+            platform=platform,
+        )
+
+        result_channel, result_session = get_email_experiment_channel(
+            in_reply_to=external_id,
+            references=[],
+            to_address="bot@chat.openchatstudio.com",
+            sender_address="user@example.com",
+        )
+        assert result_session is None
+        assert result_channel == email_channel
+
+    def test_in_reply_to_does_not_join_another_teams_email_session(self, team_with_users):
+        """In-Reply-To must not pull an inbound email into another team's email session."""
+        addressed_channel = make_email_channel(team_with_users, email_address="bot@chat.openchatstudio.com")
+        other_team = TeamFactory()
+        other_channel = make_email_channel(other_team, email_address="other@chat.openchatstudio.com")
+        _make_session(other_team, other_channel, "<thread@chat.openchatstudio.com>")
+
+        result_channel, result_session = get_email_experiment_channel(
+            in_reply_to="<thread@chat.openchatstudio.com>",
+            references=[],
+            to_address="bot@chat.openchatstudio.com",
+            sender_address="user@example.com",
+        )
+        assert result_session is None
+        assert result_channel == addressed_channel
 
     def test_priority_1b_references_fallback(self, team_with_users):
         team = team_with_users

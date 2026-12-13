@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from anymail.exceptions import AnymailInvalidAddress
 from django.core.mail import EmailMessage as DjangoEmailMessage
 from django.db import IntegrityError
+from django.db.models import Q
 
 from apps.channels.callbacks import ChannelCallbacks
 from apps.channels.capabilities import ChannelCapabilities
@@ -80,31 +81,19 @@ def get_email_experiment_channel(
     """Route an inbound email to the correct channel and session.
 
     Priority chain (first match wins):
-    1. In-Reply-To / References -> existing session lookup (with sender verification)
+    1. In-Reply-To / References -> existing email session (sender must match)
     2. To-address -> ExperimentChannel.extra_data["email_address"]
     3. Default fallback -> extra_data["is_default"] == True (global, cross-team)
     4. No match -> (None, None)
     """
-    # Priority 1: Thread continuity via In-Reply-To
-    if in_reply_to:
-        session = _lookup_session(in_reply_to, sender_address)
-        if session:
-            return session.experiment_channel, session
-
-    # Priority 1b: Fallback to References header
-    for ref in references:
-        session = _lookup_session(ref, sender_address)
-        if session:
-            return session.experiment_channel, session
-
     base_filters = {
         "platform": ChannelPlatform.EMAIL,
         "experiment__is_archived": False,
         "deleted": False,
     }
 
-    # Priority 2: To-address match
-    channel = (
+    # Resolve the addressed mailbox first so thread lookup can stay on its team.
+    addressed = (
         ExperimentChannel.objects.filter(
             **base_filters,
             extra_data__contains={"email_address": to_address},
@@ -112,8 +101,23 @@ def get_email_experiment_channel(
         .select_related("experiment", "team")
         .first()
     )
-    if channel:
-        return channel, None
+    lookup_team = team if team is not None else (addressed.team if addressed is not None else None)
+
+    # Priority 1: Thread continuity via In-Reply-To
+    if in_reply_to:
+        session = _lookup_session(in_reply_to, sender_address, lookup_team)
+        if session:
+            return session.experiment_channel, session
+
+    # Priority 1b: Fallback to References header
+    for ref in references:
+        session = _lookup_session(ref, sender_address, lookup_team)
+        if session:
+            return session.experiment_channel, session
+
+    # Priority 2: To-address match
+    if addressed:
+        return addressed, None
 
     # Priority 3: Default fallback (global — not scoped to team)
     default = (
@@ -131,16 +135,22 @@ def get_email_experiment_channel(
     return None, None
 
 
-def _lookup_session(message_id: str, sender_address: str | None = None) -> ExperimentSession | None:
-    """Find a session by its external_id (first outbound Message-ID).
+def _lookup_session(
+    message_id: str, sender_address: str | None = None, team: Team | None = None
+) -> ExperimentSession | None:
+    """Find an email session by the outbound Message-ID stored as external_id.
 
-    If sender_address is provided, verifies the sender matches the session's
-    participant to prevent session hijacking via spoofed headers.
+    Web and API sessions store their own ids in the same column, so the lookup
+    accepts only email sessions. When team is known, the session must belong to it.
+    A sender_address must match the session participant.
     """
+    query = Q(external_id=message_id) & (
+        Q(platform=ChannelPlatform.EMAIL) | Q(experiment_channel__platform=ChannelPlatform.EMAIL)
+    )
+    if team is not None:
+        query &= Q(team=team)
     try:
-        session = ExperimentSession.objects.select_related("team", "participant", "experiment_channel").get(
-            external_id=message_id
-        )
+        session = ExperimentSession.objects.select_related("team", "participant", "experiment_channel").get(query)
     except ExperimentSession.DoesNotExist:
         return None
 
