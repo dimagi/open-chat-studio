@@ -365,6 +365,22 @@ class TestRevert:
         assert working.part_id == version.part.working_version_id
         assert working.part.name == "part"
 
+    def test_an_owned_reference_is_reverted_from_a_target_of_another_family(self, models):
+        bind_part()
+        bind_widget(part=Reference(Strategy.NEW_VERSION, owned=True), live_part=Reference(Strategy.LIVE_REFERENCE))
+        working = make_widget(models)
+        version = working.create_new_version()
+        _widget_model, part_model = models
+        replacement = part_model.objects.create(name="replacement")
+        working.part = replacement
+        working.save()
+
+        working.revert_to_version(version)
+        working.refresh_from_db()
+
+        assert version.part.working_version_id != replacement.id
+        assert (working.part_id, working.part.name) == (replacement.id, "part")
+
     def test_an_owned_reference_the_version_lacks_leaves_the_working_target_alone(self, models):
         bind_part()
         bind_widget(part=Reference(Strategy.NEW_VERSION, owned=True), live_part=Reference(Strategy.LIVE_REFERENCE))
@@ -735,6 +751,7 @@ class TestParamReference:
         version = working.create_new_version()
         pinned = part_model.objects.get(id=version.params["part_id"])
 
+        assert version.part_id == pinned.id
         if expectation == "same-row":
             assert pinned == working.part
         elif expectation == "new-version":
@@ -775,8 +792,6 @@ class TestParamReference:
     def test_map_back_reads_the_mirror_column_and_clears_a_dangling_id(self, models):
         working = make_param_widget(models)
         version = working.create_new_version()
-        version.part = version.part.__class__.objects.get(id=version.params["part_id"])
-        version.save()
         member = part_reference()
         member.name = "part"
 
@@ -789,27 +804,47 @@ class TestParamReference:
         member.map_back(version, params)
         assert params["part_id"] is None
 
-    def test_revert_maps_the_working_params_back(self, models):
-        working = make_param_widget(models)
+    @pytest.mark.parametrize(
+        "strategy",
+        [
+            pytest.param(Strategy.REUSE_UNCHANGED, id="versioned-record-maps-back"),
+            pytest.param(Strategy.LIVE_REFERENCE, id="live-id-comes-back-as-the-version-held-it"),
+        ],
+    )
+    def test_revert_brings_the_id_and_its_mirror_back(self, models, strategy):
+        working = make_param_widget(models, strategy)
+        original = working.part_id
         version = working.create_new_version()
-        version.part_id = int(version.params["part_id"])
-        version.save()
         _widget_model, part_model = models
         other = part_model.objects.create(name="other")
-        working.params = {"part_id": str(other.id)}
+        working.part, working.params = other, {"part_id": str(other.id)}
         working.save()
 
         working.revert_to_version(version)
         working.refresh_from_db()
 
-        assert working.params["part_id"] == str(working.part_id)
+        assert (working.params["part_id"], working.part_id) == (str(original), original)
 
-    def test_revert_gives_the_working_row_its_own_private_clone(self, models):
+    def test_revert_clears_the_mirror_of_a_reference_the_version_did_not_hold(self, models):
+        working = make_param_widget(models)
+        held = working.part
+        working.part, working.params = None, {}
+        working.save()
+        version = working.create_new_version()
+        working.part, working.params = held, {"part_id": str(held.id)}
+        working.save()
+
+        working.revert_to_version(version)
+        working.refresh_from_db()
+
+        assert (working.params, working.part_id) == ({}, None)
+
+    def test_revert_gives_the_working_row_its_own_clone_of_the_versions_private_clone(self, models):
         working = make_param_widget(models, Strategy.PRIVATE_CLONE)
         original = working.part_id
         version = working.create_new_version()
-        version.part_id = int(version.params["part_id"])
-        version.save()
+        working.part.name = "edited"
+        working.part.save()
 
         working.revert_to_version(version)
         working.refresh_from_db()
@@ -817,7 +852,18 @@ class TestParamReference:
         reverted = part_model.objects.get(id=working.params["part_id"])
 
         assert reverted.id not in {original, version.part_id}
-        assert reverted.working_version_id is None
+        assert (reverted.working_version_id, reverted.name) == (None, "part")
+        assert working.part_id == reverted.id
+
+    def test_revert_leaves_the_version_instance_as_it_was(self, models):
+        working = make_param_widget(models)
+        version = working.create_new_version()
+        held = dict(version.params)
+
+        working.revert_to_version(version)
+
+        assert version.params == held
+        assert working.params is not version.params
 
     @pytest.mark.parametrize(
         ("archiving", "archived"),
@@ -900,9 +946,9 @@ class TestParamReference:
         ("kwargs", "codes"),
         [
             pytest.param({}, [], id="clean"),
-            pytest.param({"mirrored": False, "fk_field": "note"}, [], id="unmirrored-needs-no-column"),
+            pytest.param({"mirrored": False, "name": "note"}, [], id="unmirrored-needs-no-column"),
             pytest.param({"json_field": "nothing"}, ["E001"], id="json-field-missing"),
-            pytest.param({"fk_field": "note"}, ["E001"], id="mirror-not-a-relation"),
+            pytest.param({"name": "note"}, ["E001"], id="mirror-not-a-relation"),
             pytest.param({"model_label": "nowhere.Nothing"}, ["E004"], id="model-unresolvable"),
             pytest.param({"model_label": "utils_tests.Collection"}, ["E001"], id="model-not-versioned"),
             pytest.param({"many": True}, ["E001"], id="many-param-on-a-foreign-key"),
@@ -911,17 +957,16 @@ class TestParamReference:
     )
     def test_check_names_what_the_model_has(self, models, kwargs, codes):
         widget_model, _part_model = models
-        model_label = kwargs.pop("model_label", PART)
+        kwargs = {"model_label": PART, "name": "part", **kwargs}
+        model_label, name = kwargs.pop("model_label"), kwargs.pop("name")
         member = ParamReference("part_id", model_label, Strategy.LIVE_REFERENCE, **kwargs)
-        member.name = "part"
+        member.name = name
 
         assert [code for code, _message in member.check(widget_model)] == codes
 
     def test_check_rejects_one_id_mirrored_by_a_many_to_many(self):
-        member = ParamReference(
-            "collection_id", "documents.Collection", Strategy.LIVE_REFERENCE, fk_field="collection_indexes"
-        )
-        member.name = "collection"
+        member = ParamReference("collection_id", "documents.Collection", Strategy.LIVE_REFERENCE)
+        member.name = "collection_indexes"
 
         assert [code for code, _message in member.check(apps.get_model("pipelines", "Node"))] == ["E001"]
 

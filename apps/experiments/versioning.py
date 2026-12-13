@@ -471,7 +471,8 @@ class Member:
 
 class Reference(Member):
     """A forward FK. An `owned` target belongs to this record: a copy copies it and a revert resets it in
-    place; a version that holds no owned target leaves the working target as it is."""
+    place from the target the version owns, whichever family that one is in; a version that holds no
+    owned target leaves the working target as it is."""
 
     def __init__(
         self, strategy: Strategy, *, owned: bool = False, reads: tuple[str, ...] = (), provides: str | None = None
@@ -536,7 +537,7 @@ class Reference(Member):
                 # A restored row still holds the version's own target: it gets one of its own instead.
                 setattr(working, self.name, spec_of(target).restore(target))
                 return
-            current.revert_to_version(target)
+            spec_of(current).revert(current, target, any_family=True)
             return
         setattr(working, self.name, None if target is None else target.get_working_version())
 
@@ -644,11 +645,11 @@ class OwnedSet(Member):
 
 class ParamReference(Member):
     """An id, or with `many` a list of ids, under `key` in the row's `json_field`, naming a record of
-    `model_label` that travels by `strategy`, stored as `id_type` (node params hold ids as strings). `fk_field`
-    is the column that mirrors the id, the member's own name by default; an unmirrored reference
-    (`mirrored=False`) has the id in params as its only record. `archiving` says what happens to the
-    referenced record when a version holding it is archived, and `display_name` labels the param in
-    version details."""
+    `model_label` that travels by `strategy`, stored as `id_type` (node params hold ids as strings). The
+    relation the member is named after mirrors the id, and is written whenever the member rewrites the id;
+    an unmirrored reference (`mirrored=False`) has the id in params as its only record. A `many` mirror is
+    a many-to-many, which the spec carries itself. `archiving` says what happens to the referenced record
+    when a version holding it is archived, and `display_name` labels the param in version details."""
 
     def __init__(
         self,
@@ -657,7 +658,6 @@ class ParamReference(Member):
         strategy: Strategy,
         *,
         json_field: str = "params",
-        fk_field: str | None = None,
         mirrored: bool = True,
         id_type: type = str,
         many: bool = False,
@@ -671,7 +671,6 @@ class ParamReference(Member):
         self.model_label = model_label
         self.strategy = Strategy(strategy)
         self.json_field = json_field
-        self._fk_field = fk_field
         self.mirrored = mirrored
         self.id_type = id_type
         self.many = many
@@ -682,8 +681,8 @@ class ParamReference(Member):
 
     @property
     def fk_field(self) -> str | None:
-        """The column that mirrors the id; None when nothing does."""
-        return (self._fk_field or self.name) if self.mirrored else None
+        """The relation that mirrors the id; None when nothing does."""
+        return self.name if self.mirrored else None
 
     @property
     def display_name(self) -> str:
@@ -696,7 +695,9 @@ class ParamReference(Member):
     def publish(self, working, version, context: dict[str, Any]) -> None:
         self._require(context)
         params = getattr(version, self.json_field)
-        self.pin(params)
+        pinned_id = self.pin(params)
+        if pinned_id is not None:
+            self._point_mirror(version, pinned_id)
         self._provide(context, params.get(self.key))
 
     def copy(self, working, copy, context: dict[str, Any]) -> None:
@@ -704,36 +705,50 @@ class ParamReference(Member):
         self._provide(context, getattr(copy, self.json_field).get(self.key))
 
     def revert(self, working, version) -> None:
-        self.map_back(version, getattr(working, self.json_field))
-
-    def pin(self, params: dict) -> None:
-        """Rewrite `params[key]` from the working record to the record a version holds, per `strategy`."""
-        if self.strategy is Strategy.LIVE_REFERENCE or not params.get(self.key):
+        if self.strategy is Strategy.LIVE_REFERENCE:
+            # The id came back with the json field; the mirror follows it.
+            if self.fk_field is not None and not self.many:
+                self._point_mirror(working, getattr(version, f"{self.fk_field}_id"))
             return
+        self._point_mirror(working, self.map_back(version, getattr(working, self.json_field)))
+
+    def _point_mirror(self, row, record_id: int | None) -> None:
+        if self.fk_field is not None:
+            setattr(row, f"{self.fk_field}_id", record_id)
+
+    def pin(self, params: dict) -> int | None:
+        """Rewrite `params[key]` from the working record to the record a version holds, per `strategy`.
+        Returns the id written, None where the id stays as it is."""
+        if self.strategy is Strategy.LIVE_REFERENCE or not params.get(self.key):
+            return None
         instance = self.model.objects.filter(id=params[self.key]).first()
         if instance is None or instance.is_a_version:
-            return
+            return None
         travelled = reuse_or_version(instance) if self.strategy is Strategy.REUSE_UNCHANGED else self._travel(instance)
         params[self.key] = self.id_type(travelled.id)
+        return travelled.id
 
     def _travel(self, instance):
         if self.strategy is Strategy.PRIVATE_CLONE:
             return private_clone(instance, Operation.PUBLISH)
         return instance.create_new_version()
 
-    def map_back(self, row, params: dict) -> None:
+    def map_back(self, row, params: dict) -> int | None:
         """Rewrite `params[key]` from the versioned record `row` holds back to its working id, or for a private
-        clone to a fresh clone the working row owns; a reference whose record is gone is cleared."""
+        clone to a fresh clone the working row owns; a reference whose record is gone is cleared. Returns
+        the id of the record `params[key]` now names, None for a live or a cleared reference."""
         if self.strategy is Strategy.LIVE_REFERENCE:
-            return
+            return None
         instance = self._held(row)
         if instance is None:
             if params.get(self.key):
                 params[self.key] = None
-            return
+            return None
         if self.strategy is Strategy.PRIVATE_CLONE:
             instance = private_clone(instance, Operation.REVERT)
-        params[self.key] = self.id_type(instance.get_working_version_id())
+        working_id = instance.get_working_version_id()
+        params[self.key] = self.id_type(working_id)
+        return working_id
 
     def _held(self, row):
         """The record `row` holds for this param: what its mirror column points at, or, unmirrored, the record
@@ -1011,19 +1026,20 @@ class VersionSpec:
         return working
 
     @transaction.atomic()
-    def revert(self, working, version) -> None:
-        """Reset `working` to the content of `version`, leaving every version row as it is."""
+    def revert(self, working, version, *, any_family: bool = False) -> None:
+        """Reset `working` to the content of `version`, leaving every version row as it is. `version` has to
+        be a version of `working` unless `any_family`, which an owned reference passes for its target."""
         name = self.model._meta.verbose_name
         if not working.is_working_version:
             raise ValueError(f"Can only revert the working version of this {name}")
-        if version.working_version_id != working.pk:
+        if not any_family and version.working_version_id != working.pk:
             raise ValueError(f"Can only revert to a version of this {name}")
         # The save below writes every column, so the row is read fresh under a lock first: a stale
         # instance would put back a counter another publisher has advanced. Taking the lock here also
         # puts it before the locks the members take on the rows they own, the order a builder save uses.
         working.refresh_from_db(from_queryset=self.model.objects.select_for_update())
         for field in self.row_fields:
-            setattr(working, field.attname, getattr(version, field.attname))
+            setattr(working, field.attname, deepcopy(getattr(version, field.attname)))
         for member in self.members_for(working):
             member.revert(working, version)
         working.save()
