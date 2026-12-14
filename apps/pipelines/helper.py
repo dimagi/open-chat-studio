@@ -13,7 +13,7 @@ def duplicate_pipeline_with_new_ids(pipeline_data, node_types: dict[str, str]):
     mapping come from ``node_types`` (flow_id -> ``Node.type``, built from the rows). Reserved
     start/end nodes get an opaque uuid; other nodes keep human-readable ids
     (``LLMResponseWithPrompt-a1b2c``). The node content itself lives on the rows and is
-    renamed by ``Node.create_new_version``; here we only produce the id mapping and apply it
+    renamed by ``NodeVersionSpec.on_clone``; here we only produce the id mapping and apply it
     to the edges.
 
     Any residual ``nodes`` key (an un-migrated old-format source) is dropped so the copy is

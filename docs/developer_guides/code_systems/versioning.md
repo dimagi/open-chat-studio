@@ -84,7 +84,8 @@ operations are generated from it. To version a model:
       `OwnedSet` does for each child it carries.
     - A `Reference` member declares how a foreign key to another versioned model travels on publish
       (its `Strategy`), whether the target is `owned` (so a copy copies it and a revert resets it in
-      place), and what it `provides` to members declared after it. A `PRIVATE_CLONE` target (a
+      place from the target the version owns, which need not be a version of the working target),
+      and what it `provides` to members declared after it. A `PRIVATE_CLONE` target (a
       trigger's `EventAction`) is cloned without a family link and travelled by its own spec, so its
       references are pinned on publish and mapped back on revert; a reference on a one-to-one field
       runs before the clone's first save, since the insert has to hold the new target. An `OwnedSet`
@@ -93,7 +94,9 @@ operations are generated from it. To version a model:
       working rows (`restore`). A `ParamReference` member is an id under a key of a JSON field
       (`source_material_id` in a node's params), with the FK column that holds the same reference (or
       `mirrored=False` when there is none) and an `Archiving` policy for when a version holding it is
-      archived. On `Node` the column is the record of the reference and `params` keeps a mirror of it,
+      archived. The column is the field the member is named after, and the member writes it whenever
+      it rewrites the id; a list of ids (`many`) is mirrored by a many-to-many, which the spec carries
+      itself. On `Node` the column is the record of the reference and `params` keeps a mirror of it,
       so `NodeVersionSpec` overlays the columns onto the clone's params before the members run and
       writes the result back to the columns after. Members
       run in class-body order, one-to-one references first; a member that `reads` a key no member run

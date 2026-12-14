@@ -553,7 +553,7 @@ class Node(BaseModel, VersionsMixin, CustomActionOperationMixin):
         """This row as a react-flow node, content included.
 
         ``params`` is deep-copied so a caller that rewrites the returned node's params
-        (``Pipeline.revert_to_version``) cannot reach back into this row's stored dict, and the
+        (``carry_nodes`` on a revert) cannot reach back into this row's stored dict, and the
         resource ids it duplicates are re-read from the FK columns (see ``resource_params``).
         """
         params = copy.deepcopy(self.params or {})
