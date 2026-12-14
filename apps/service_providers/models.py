@@ -134,7 +134,7 @@ class LlmProviderTypes(LlmProviderType, Enum):
     @property
     def has_decision_backend(self) -> bool:
         """Whether this type's `LlmService.get_decision_backend` returns a backend for decision models."""
-        return self in (LlmProviderTypes.jev, LlmProviderTypes.google)
+        return self in (LlmProviderTypes.jev, LlmProviderTypes.google, LlmProviderTypes.openai)
 
     @property
     def form_cls(self) -> type["ProviderTypeConfigForm"]:
