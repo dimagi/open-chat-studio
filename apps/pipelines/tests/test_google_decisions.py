@@ -191,9 +191,7 @@ class TestDecisionNode:
             "frustration": {"type": "score", "instructions": "How frustrated?", "criteria": ["Calm", "Angry"]},
             "wants_refund": {"type": "noul", "instructions": "The participant asks for a refund."},
         }
-        state = json.loads(body["input"][0]["text"])
-        assert state["participant_data"] == {"plan": "pro"}
-        assert state["temp_state"] == {"user_input": "I was charged twice"}
+        assert json.loads(body["input"][0]["text"]) == {"input": "I was charged twice", "history": []}
 
     def test_writes_each_answer_with_its_confidence(self, httpx_mock, google_decision_ids, session):
         answers = {
