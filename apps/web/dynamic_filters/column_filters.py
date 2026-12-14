@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.db.models import Exists, OuterRef, Q, QuerySet
+from pydantic import Field
 
 from apps.experiments.models import Experiment, SessionStatus
 from apps.human_annotations.models import AnnotationItem, AnnotationQueue
@@ -33,7 +34,7 @@ class ExperimentFilter(ChoiceColumnFilter):
         options = [{"id": exp["id"], "label": exp["name"]} for exp in experiments]
         return self.model_copy(update={"options": options})
 
-    def parse_query_value(self, value) -> list[int]:  # ty: ignore[invalid-method-override]
+    def parse_query_value(self, value) -> list[int]:  # ty: ignore[lost-keyword-for-regular-parameter]
         values = []
         for v in self.values_list(value):
             try:
@@ -67,6 +68,7 @@ class AnnotationQueueFilter(ChoiceColumnFilter):
     query_param: str = "annotation_queue"
     column: str = "annotation_queue"
     label: str = "Annotation Queue"
+    required_permission: str | None = Field(default="human_annotations.view_annotationqueue", exclude=True)
     description: str = (
         "Filter by annotation queue membership. Values are numeric queue IDs, or the fixed value "
         f"'{NOT_IN_ANY_QUEUE}' for sessions that are in no queue. Call get_filter_options('annotation_queue') "
@@ -80,7 +82,7 @@ class AnnotationQueueFilter(ChoiceColumnFilter):
         options.extend({"id": queue["id"], "label": queue["name"]} for queue in queues)
         return self.model_copy(update={"options": options})
 
-    def parse_query_value(self, value) -> list[int | str]:  # ty: ignore[invalid-method-override]
+    def parse_query_value(self, value) -> list[int | str]:  # ty: ignore[lost-keyword-for-regular-parameter]
         """Keep queue ids as ints and the 'none' sentinel; drop anything else."""
         values: list[int | str] = []
         for v in self.values_list(value):

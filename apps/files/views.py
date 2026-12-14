@@ -206,7 +206,7 @@ class BaseDeleteFileView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Vie
 class FileHome(LoginAndTeamRequiredMixin, TemplateView):
     template_name = "generic/object_home.html"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         return {
             "active_tab": "files",
             "title": "Files",
@@ -216,7 +216,7 @@ class FileHome(LoginAndTeamRequiredMixin, TemplateView):
         }
 
 
-class FileTableView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class FileTableView(LoginAndTeamRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = File
     table_class = FilesTable
     template_name = "table/single_table.html"

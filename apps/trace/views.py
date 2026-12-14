@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 class TracesHome(LoginAndTeamRequiredMixin, TemplateView):
     template_name = "generic/object_home.html"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         return {
             "active_tab": "traces",
             "title": "Traces",
@@ -35,7 +35,7 @@ class TracesHome(LoginAndTeamRequiredMixin, TemplateView):
         }
 
 
-class TraceTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class TraceTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     template_name = "table/single_table.html"
     model = Trace
     table_class = TraceTable
@@ -80,6 +80,9 @@ class TraceDetailView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Detail
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["token_usage"] = trace_token_usage(self.object)
+        context["custom_action_requests"] = list(
+            self.object.custom_action_requests.select_related("custom_action").order_by("id")
+        )
         context["breadcrumbs"] = [
             (_("Traces"), reverse("trace:home", args=[self.request.team.slug])),
             (

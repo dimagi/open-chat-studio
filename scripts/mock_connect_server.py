@@ -63,7 +63,7 @@ from Crypto.Cipher import AES
 
 # Declared in the PEP 723 header above, not a project dependency, so it is absent from the
 # venv ty type-checks against.
-from flask import Flask, jsonify, request  # ty: ignore[unresolved-import]
+from flask import Flask, jsonify, request  # ty: ignore[import-not-found]
 
 app = Flask(__name__)
 

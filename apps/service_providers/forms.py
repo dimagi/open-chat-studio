@@ -11,6 +11,7 @@ from django.utils.translation import gettext_lazy as _
 from apps.files.forms import BaseFileFormSet
 from apps.generics.help import render_help_with_link
 from apps.service_providers.auth_service.oauth import AUTHORIZATION_PARAM_RESERVED_KEYS
+from apps.service_providers.auth_service.schemes import BLOCKED_HEADERS, HEADER_NAME_RE
 from apps.service_providers.exceptions import provider_error_message
 from apps.service_providers.llm_service.error_classification import provider_error_types
 from apps.service_providers.messaging_service import MetaCloudAPIService
@@ -181,6 +182,24 @@ class ElevenLabsVoiceConfigForm(ObfuscatingMixin, ProviderTypeConfigForm):
     )
 
 
+class GeminiVoiceConfigForm(ObfuscatingMixin, ProviderTypeConfigForm):
+    obfuscate_fields = ["gemini_api_key"]
+
+    gemini_api_key = forms.CharField(
+        label=_("API Key"),
+        help_text=render_help_with_link(
+            "Transcription only: Gemini has no voices here, so chatbots using this provider reply in text.",
+            "https://aistudio.google.com/app/apikey",
+            link_text="Get a Gemini API key",
+        ),
+    )
+    gemini_transcription_model = forms.CharField(
+        label=_("Transcription Model"),
+        initial="gemini-3.5-transcribe",
+        help_text=_("The Gemini model that transcribes voice messages."),
+    )
+
+
 class IntronVoiceConfigForm(ObfuscatingMixin, ProviderTypeConfigForm):
     obfuscate_fields = ["intron_api_key"]
 
@@ -254,15 +273,6 @@ class VoyageAIConfigForm(ObfuscatingMixin, ProviderTypeConfigForm):
 
 class GoogleVertexAIConfigForm(ObfuscatingMixin, ProviderTypeConfigForm):
     obfuscate_fields = ["credentials_json"]
-    api_transport = forms.ChoiceField(
-        label=_("API Transport"),
-        choices=[("grpc", "gRPC"), ("rest", "REST")],
-        help_text=_(
-            "Advanced parameter to select the transport protocol for the API calls. "
-            "Refer to the Google documentation for details."
-        ),
-        initial="grpc",
-    )
     location = forms.CharField(
         label=_("Google Cloud Platform Location"),
         help_text=render_help_with_link(
@@ -513,8 +523,27 @@ class BasicAuthConfigForm(ObfuscatingMixin, ProviderTypeConfigForm):
 class ApiKeyAuthConfigForm(ObfuscatingMixin, ProviderTypeConfigForm):
     obfuscate_fields = ["value"]
 
-    key = forms.CharField(label=_("Header Name"))
+    key = forms.CharField(
+        label=_("Header Name"),
+        widget=forms.TextInput(
+            attrs={
+                "x-on:keydown.space.prevent": "$el.setRangeText('-', $el.selectionStart, $el.selectionEnd, 'end')",
+            }
+        ),
+    )
     value = forms.CharField(label=_("API Key"))
+
+    def clean_key(self):
+        key = self.cleaned_data["key"]
+        if not HEADER_NAME_RE.fullmatch(key):
+            raise forms.ValidationError(
+                _("Enter a valid header name, such as X-Api-Key. Spaces, colons and other separators are not allowed.")
+            )
+        if key.lower() in BLOCKED_HEADERS:
+            raise forms.ValidationError(
+                _("The %(header)s header cannot be used for authentication."), params={"header": key}
+            )
+        return key
 
 
 class BearerAuthConfigForm(ObfuscatingMixin, ProviderTypeConfigForm):

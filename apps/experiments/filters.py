@@ -9,7 +9,6 @@ from apps.channels.models import ChannelPlatform
 from apps.chat.models import Chat, ChatMessage
 from apps.experiments.models import Experiment
 from apps.moderation.filters import ParticipantBlockedFilter
-from apps.teams.flags import Flags
 from apps.web.dynamic_filters.base import (
     DATE_RANGE_OPTIONS,
     TYPE_CHOICE,
@@ -290,7 +289,7 @@ class ExperimentSessionFilter(MultiColumnFilter):
             description="Filter by message date",
         ),
         ChatMessageTagsFilter(),
-        AnnotationQueueFilter(required_flag=Flags.HUMAN_ANNOTATIONS.slug),
+        AnnotationQueueFilter(),
         VersionsFilter(),
         ChannelsFilter(),
         ExperimentFilter(),

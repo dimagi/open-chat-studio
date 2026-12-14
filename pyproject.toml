@@ -44,7 +44,7 @@ dependencies = [
     "langchain-core>=1.4.8",
     "langchain-anthropic",
     "langchain-openai>=1.4.1",
-    "langchain_google_genai",
+    "langchain-google-genai>=4.4.3",  # 4.x adds the Vertex AI backend (vertexai=True); error mapping tested on 4.4.3
     "langchain-voyageai",
     "voyageai==0.5.0",
     "langfuse>=4.14.1",
@@ -94,7 +94,6 @@ dependencies = [
     "django-oauth-toolkit>=3.2.0,<4.0.0",
     "oauthlib>=3.3.1",
     "langchain-classic>=1.0.7",
-    "langchain-google-vertexai",
     "python-json-logger>=3.2.1",
     "chardet",
     "dictdiffer>=0.9.0",
@@ -141,10 +140,6 @@ filterwarnings = [
     "ignore:Couldn't find ffmpeg or avconv:RuntimeWarning",  # pydub, no ffmpeg on the CI runner
     "ignore::SyntaxWarning:RestrictedPython.compile",  # code nodes whose restricted source prints
     "ignore:CheckConstraint.check is deprecated:django.utils.deprecation.RemovedInDjango60Warning",
-    # ChatVertexAI is deprecated in favour of langchain-google-genai's ChatGoogleGenerativeAI, which
-    # only grew a Vertex backend in 4.x. Both warnings below come from the same class. See #4580.
-    'ignore:Use \[`ChatGoogleGenerativeAI`\]:DeprecationWarning',
-    'ignore:The class `ChatVertexAI` was deprecated:DeprecationWarning',
     "ignore:`FieldValidationInfo` is deprecated:DeprecationWarning",
     "ignore:'count' is passed as positional argument:DeprecationWarning",  # mailparser-reply
     "ignore:datetime.datetime.utcnow:DeprecationWarning",  # botocore
@@ -268,7 +263,6 @@ fixture-parentheses = true
 # These libraries are expensive to import and should be lazy-loaded inside functions.
 # See docs/agents/django_performance.md for details.
 banned-module-level-imports = [
-    "langchain_google_vertexai",
     "langchain_google_genai",
     "langchain_anthropic",
     "langchain_openai",
@@ -304,7 +298,7 @@ dev = [
     "django-debug-toolbar>=7.0.0",
     "prek>=0.4.11",
     "django-types",
-    "ty>=0.0.92",
+    "ty>=0.0.109",
     "honcho>=2.0.0",
 ]
 docs = [
@@ -348,23 +342,24 @@ exclude = ["migrations/", "locust/", "docs/plans/"]
 
 [tool.ty.rules]
 all = "ignore"
-unresolved-import = "error"
+import-not-found = "error"
+missing-module-member = "error"
 # Zero-violation rules enabled for regression prevention
 abstract-method-in-final-class = "error"
-call-non-callable = "error"
-call-top-callable = "error"
+not-callable = "error"
+call-to-function-with-unknown-signature = "error"
 conflicting-declarations = "error"
 conflicting-metaclass = "error"
 cyclic-class-definition = "error"
 cyclic-type-alias-definition = "error"
-dataclass-field-order = "error"
+invalid-dataclass-field-order = "error"
 division-by-zero = "error"
 duplicate-base = "error"
 duplicate-kw-only = "error"
-empty-body = "error"
+invalid-implicit-return-in-function-with-stub-body = "error"
 escape-character-in-forward-annotation = "error"
 final-without-value = "error"
-implicit-concatenated-string-type-annotation = "error"
+implicit-string-concatenation-in-annotation = "error"
 inconsistent-mro = "error"
 instance-layout-conflict = "error"
 invalid-attribute-access = "error"
@@ -380,13 +375,19 @@ invalid-frozen-dataclass-subclass = "error"
 invalid-generic-class = "error"
 invalid-generic-enum = "error"
 invalid-ignore-comment = "error"
-invalid-key = "error"
+invalid-typed-dict-key = "error"
+non-literal-typed-dict-key = "error"
+unknown-typed-dict-constructor-key = "error"
 invalid-legacy-positional-parameter = "error"
 invalid-legacy-type-variable = "error"
 invalid-metaclass = "error"
 invalid-named-tuple = "error"
 invalid-newtype = "error"
-invalid-overload = "error"
+inconsistent-overload-decorator = "error"
+inconsistent-overload-implementation = "error"
+misplaced-overload-decorator = "error"
+missing-overload-implementation = "error"
+single-overload = "error"
 invalid-paramspec = "error"
 invalid-protocol = "error"
 invalid-raise = "error"
@@ -423,14 +424,17 @@ undefined-reveal = "error"
 unresolved-global = "error"
 unresolved-reference = "error"
 unsupported-bool-conversion = "error"
-invalid-return-type = "error"
+invalid-explicit-return = "error"
+invalid-implicit-return = "error"
+invalid-generator-return-type = "error"
 unsupported-operator = "error"
 unsupported-dynamic-base = "error"
 unused-ignore-comment = "error"
 unused-type-ignore-comment = "error"
 useless-overload-body = "error"
 zero-stepsize-in-slice = "error"
-invalid-method-override = "error"
+incompatible-method-override = "error"
+lost-keyword-for-regular-parameter = "error"
 invalid-parameter-default = "error"
 not-subscriptable = "error"
 invalid-assignment = "error"

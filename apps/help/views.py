@@ -30,6 +30,7 @@ def run_agent(request, team_slug: str, agent_name: str):
 
     try:
         body["team_id"] = request.team.id
+        body["user_id"] = request.user.id
         agent = agent_cls(input=body)
     except ValidationError as e:
         logger.error("Agent '%s' input error: %s", agent_name, e)

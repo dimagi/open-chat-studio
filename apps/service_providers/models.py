@@ -492,6 +492,7 @@ class VoiceProviderType(models.TextChoices):
     elevenlabs = "elevenlabs", _("ElevenLabs")
     intron = "intron", _("Intron")
     minimax = "minimax", _("MiniMax")
+    gemini = "gemini", _("Google Gemini Transcription")
 
     @property
     def form_cls(self) -> type["ProviderTypeConfigForm"]:
@@ -512,6 +513,8 @@ class VoiceProviderType(models.TextChoices):
                 return forms.IntronVoiceConfigForm
             case VoiceProviderType.minimax:
                 return forms.MinimaxVoiceConfigForm
+            case VoiceProviderType.gemini:
+                return forms.GeminiVoiceConfigForm
         raise Exception(f"No config form configured for {self}")
 
     def get_speech_service(self, config: dict) -> "speech_service.SpeechService":
@@ -533,6 +536,8 @@ class VoiceProviderType(models.TextChoices):
                     return speech_service.IntronSpeechService(**config)
                 case VoiceProviderType.minimax:
                     return speech_service.MinimaxSpeechService(**config)
+                case VoiceProviderType.gemini:
+                    return speech_service.GeminiSpeechService(**config)
         except ValidationError as e:
             raise ServiceProviderConfigError(self, str(e)) from e
         raise ServiceProviderConfigError(self, "No voice service configured")
@@ -715,7 +720,7 @@ class VoiceProvider(BaseTeamModel, ProviderMixin):
             voice.delete()
 
     @transaction.atomic()
-    def delete(self):  # ty: ignore[invalid-method-override]
+    def delete(self):  # ty: ignore[incompatible-method-override]
         # Clean up local files for providers that have them
         if self.type == VoiceProviderType.openai_voice_engine:
             for f in self.get_files():
@@ -868,15 +873,18 @@ class AuthProviderType(models.TextChoices):
         raise Exception(f"No config form configured for {self}")
 
     def get_auth_service(self, config: dict) -> auth_service.AuthService:
-        match self:
-            case AuthProviderType.basic:
-                return auth_service.BasicAuthService(**config)
-            case AuthProviderType.api_key:
-                return auth_service.ApiKeyAuthService(**config)
-            case AuthProviderType.bearer:
-                return auth_service.BearerTokenAuthService(**config)
-            case AuthProviderType.commcare:
-                return auth_service.CommCareAuthService(**config)
+        try:
+            match self:
+                case AuthProviderType.basic:
+                    return auth_service.BasicAuthService(**config)
+                case AuthProviderType.api_key:
+                    return auth_service.ApiKeyAuthService(**config)
+                case AuthProviderType.bearer:
+                    return auth_service.BearerTokenAuthService(**config)
+                case AuthProviderType.commcare:
+                    return auth_service.CommCareAuthService(**config)
+        except ValidationError as e:
+            raise ServiceProviderConfigError(self, str(e)) from e
         raise Exception(f"No auth service configured for {self}")
 
 
@@ -1054,6 +1062,7 @@ class ModerationProvider(BaseTeamModel, ProviderMixin):
 
     class Meta:
         ordering = ("type", "name")
+        indexes = [models.Index(fields=["updated_at", "id"], name="modprovider_updated_at_id_idx")]
 
     def __str__(self):
         return f"{self.type_enum.label}: {self.name}"

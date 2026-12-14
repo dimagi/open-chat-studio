@@ -1,10 +1,12 @@
 import csv
 import io
+from types import SimpleNamespace
 
 import pytest
 from django.urls import reverse
-from waffle.testutils import override_flag
+from django.utils.http import content_disposition_header  # ty: ignore[missing-module-member]
 
+from apps.assessments import views as assessment_views
 from apps.assessments.score_writers import write_scores_from_evaluation_result
 from apps.evaluations.models import EvaluationResult
 from apps.human_annotations.models import Annotation, AnnotationStatus
@@ -16,18 +18,7 @@ from apps.utils.factories.evaluations import (
 )
 from apps.utils.factories.experiment import ExperimentSessionFactory
 from apps.utils.factories.human_annotations import AnnotationItemFactory, AnnotationQueueFactory
-from apps.utils.factories.team import TeamWithUsersFactory
-
-
-@pytest.fixture()
-def concordance_flags():
-    """Enable all three feature flags required by the concordance views."""
-    with (
-        override_flag("flag_assessments_concordance", active=True),
-        override_flag("flag_evaluations", active=True),
-        override_flag("flag_human_annotations", active=True),
-    ):
-        yield
+from apps.utils.factories.team import MembershipFactory, TeamWithUsersFactory
 
 
 def _make_concordance_data(team):
@@ -63,7 +54,7 @@ def _make_concordance_data(team):
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv(client, concordance_flags):
+def test_export_concordance_csv(client):
     team = TeamWithUsersFactory.create()
     user = team.members.first()
     client.force_login(user)
@@ -87,7 +78,7 @@ def test_export_concordance_csv(client, concordance_flags):
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv_neutralizes_formula_label_values(client, concordance_flags):
+def test_export_concordance_csv_neutralizes_formula_label_values(client):
     # Binary labels are user-controlled and land in the CSV via Score.value_string;
     # a label starting with = would execute as a formula when opened in Excel/Sheets.
     team = TeamWithUsersFactory.create()
@@ -145,7 +136,7 @@ def test_export_concordance_csv_neutralizes_formula_label_values(client, concord
 
 
 @pytest.mark.django_db()
-def test_export_concordance_csv_missing_params(client, concordance_flags):
+def test_export_concordance_csv_missing_params(client):
     team = TeamWithUsersFactory.create()
     user = team.members.first()
     client.force_login(user)
@@ -153,3 +144,47 @@ def test_export_concordance_csv_missing_params(client, concordance_flags):
     url = reverse("assessments:concordance_export", args=[team.slug])
     response = client.get(url)
     assert response.status_code == 404
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    "url_name",
+    [pytest.param("assessments:concordance", id="view"), pytest.param("assessments:concordance_export", id="export")],
+)
+def test_concordance_requires_evaluation_and_annotation_permissions(client, url_name):
+    team = TeamWithUsersFactory.create()
+    membership = MembershipFactory.create(team=team, groups=[])
+    client.force_login(membership.user)
+
+    response = client.get(reverse(url_name, args=[team.slug]))
+
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("eval_name", "queue_name"),
+    [
+        pytest.param('eval "1"; x', "queue\\name", id="quotes-and-backslash"),
+        pytest.param("eval\r\nname", "queue", id="crlf"),
+        pytest.param("éval", "file_d_attente", id="non-ascii"),
+    ],
+)
+def test_export_concordance_csv_escapes_content_disposition(monkeypatch, eval_name, queue_name):
+    eval_config = SimpleNamespace(name=eval_name)
+    queue = SimpleNamespace(name=queue_name)
+    objects = iter([eval_config, queue])
+    monkeypatch.setattr(assessment_views, "get_object_or_404", lambda *args, **kwargs: next(objects))
+    monkeypatch.setattr(assessment_views, "_candidate_categorical_fields", lambda *args, **kwargs: ["verdict"])
+    monkeypatch.setattr(assessment_views, "_resolve_field_name", lambda *args, **kwargs: "verdict")
+    monkeypatch.setattr(
+        assessment_views,
+        "_build_concordance_rows",
+        lambda **kwargs: {"matched": [], "eval_only": [], "human_only": []},
+    )
+
+    request = SimpleNamespace(team=SimpleNamespace(), GET={"eval": "1", "queue": "2", "field": "verdict"})
+    view_func = assessment_views.export_concordance_csv.__wrapped__.__wrapped__
+    response = view_func(request, team_slug="team")
+
+    expected_filename = f"concordance_{eval_name}_{queue_name}_verdict.csv".replace(" ", "_")
+    assert response["Content-Disposition"] == content_disposition_header(True, expected_filename)

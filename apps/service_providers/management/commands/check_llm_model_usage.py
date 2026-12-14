@@ -2,7 +2,6 @@ import csv
 
 from django.core.management.base import BaseCommand
 
-from apps.analysis.models import TranscriptAnalysis
 from apps.pipelines.models import Node
 from apps.service_providers.llm_service.default_models import DEFAULT_LLM_PROVIDER_MODELS
 from apps.service_providers.models import LlmProviderModel
@@ -75,16 +74,13 @@ class Command(BaseCommand):
 
     def _get_model_usage(self, model, include_archived=False):
         """Get usage statistics for a single model."""
-        analyses_count = TranscriptAnalysis.objects.filter(llm_provider_model=model).count()
-        translation_analyses_count = TranscriptAnalysis.objects.filter(translation_llm_provider_model=model).count()
-
         # ``Node.objects`` hides archived rows, so --include-archived has to reach for
         # ``get_all()``; nodes are the only counted resource with an archived state, so this
         # is what the flag means now.
         nodes = Node.objects.get_all() if include_archived else Node.objects.all()
         pipeline_nodes_count = nodes.filter(llm_provider_model=model).count()
 
-        total_count = analyses_count + translation_analyses_count + pipeline_nodes_count
+        total_count = pipeline_nodes_count
 
         # Get suggested replacement for deprecated models
         suggested_replacement = None
@@ -93,8 +89,6 @@ class Command(BaseCommand):
 
         return {
             "model": model,
-            "analyses": analyses_count,
-            "translation_analyses": translation_analyses_count,
             "pipeline_nodes": pipeline_nodes_count,
             "total": total_count,
             "suggested_replacement": suggested_replacement,
@@ -127,11 +121,7 @@ class Command(BaseCommand):
         self.stdout.write("=" * 180)
 
         # Table header
-        header = (
-            f"{'Model':<35} {'Provider':<15} {'Type':<12} {'Depr':<5} "
-            f"{'Anly':<5} {'Tran':<5} {'Pipe':<5} {'Total':<6} "
-            f"{'Replacement':<20}"
-        )
+        header = f"{'Model':<35} {'Provider':<15} {'Type':<12} {'Depr':<5} {'Pipe':<5} {'Total':<6} {'Replacement':<20}"
         self.stdout.write(header)
         self.stdout.write("-" * 180)
 
@@ -152,8 +142,7 @@ class Command(BaseCommand):
 
             row = (
                 f"{model_name:<35} {model.type:<15} {model_type:<12} {deprecated:<5} "
-                f"{data['analyses']:<5} "
-                f"{data['translation_analyses']:<5} {data['pipeline_nodes']:<5} {data['total']:<6} "
+                f"{data['pipeline_nodes']:<5} {data['total']:<6} "
                 f"{replacement:<20}"
             )
 
@@ -193,8 +182,6 @@ class Command(BaseCommand):
                 "Provider",
                 "Type",
                 "Deprecated",
-                "Analyses",
-                "Translation Analyses",
                 "Pipeline Nodes",
                 "Total",
                 "Team",
@@ -214,8 +201,6 @@ class Command(BaseCommand):
                     model.type,
                     model_type,
                     "Yes" if model.deprecated else "No",
-                    data["analyses"],
-                    data["translation_analyses"],
                     data["pipeline_nodes"],
                     data["total"],
                     team_name,

@@ -1,3 +1,4 @@
+import re
 import unicodedata
 import uuid
 from functools import cached_property
@@ -40,7 +41,12 @@ from apps.events.models import (
 )
 from apps.events.tables import EventsTable
 from apps.experiments.decorators import experiment_session_view, verify_session_access_cookie
-from apps.experiments.export import EXPORT_COLUMNS, export_rows_to_csv_stream, generate_export_rows
+from apps.experiments.export import (
+    export_column_keys_for_user,
+    export_columns_for_user,
+    export_rows_to_csv_stream,
+    generate_export_rows,
+)
 from apps.experiments.filters import (
     ExperimentSessionFilter,
     ParticipantSessionFilter,
@@ -74,11 +80,11 @@ from apps.pipelines.nodes.node_metadata import (
 from apps.pipelines.nodes.router_prompts import router_prompt_templates_data
 from apps.pipelines.views import get_widget_page_context, llm_model_parameter_context
 from apps.teams.decorators import login_and_team_required, team_required
-from apps.teams.flags import Flags
 from apps.teams.mixins import LoginAndTeamRequiredMixin
 from apps.teams.models import Flag
 from apps.teams.utils import flag_is_active_for_team
 from apps.trace.models import Trace
+from apps.usage_metrics.filters import activity_sessions, evaluation_platform
 from apps.utils.decorators import sunset
 from apps.utils.search import similarity_search
 from apps.utils.sunset import sunset_view
@@ -185,7 +191,7 @@ def chatbots_home(request, team_slug: str):
     return home(request, team_slug, "Chatbots", "chatbots:table", actions=actions_)
 
 
-class ChatbotExperimentTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class ChatbotExperimentTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     template_name = "table/single_table.html"
     model = Experiment
     table_class = ChatbotTable
@@ -223,25 +229,17 @@ class ChatbotExperimentTableView(LoginAndTeamRequiredMixin, PermissionRequiredMi
                 score=0.1,
             )
 
-        session_count_subquery = (
-            ExperimentSession.objects.filter(experiment_id=OuterRef("pk"))
-            .exclude(platform=ChannelPlatform.EVALUATIONS)
-            .values("experiment_id")
-            .annotate(count=Count("id"))
-            .values("count")
-        )
-
+        counted_sessions = activity_sessions(ExperimentSession.objects.filter(experiment_id=OuterRef("pk")))
+        session_count_subquery = counted_sessions.values("experiment_id").annotate(count=Count("id")).values("count")
         participant_count_subquery = (
-            ExperimentSession.objects.filter(experiment_id=OuterRef("pk"))
-            .exclude(platform=ChannelPlatform.EVALUATIONS)
-            .values("experiment_id")
+            counted_sessions.values("experiment_id")
             .annotate(count=Count("participant_id", distinct=True))
             .values("count")
         )
 
         interaction_count_subquery = (
             Trace.objects.filter(experiment=OuterRef("pk"))
-            .exclude(session__platform=ChannelPlatform.EVALUATIONS)
+            .exclude(evaluation_platform("session__"))
             .values("experiment_id")
             .annotate(count=Count("id"))
             .values("count")
@@ -338,7 +336,7 @@ def single_chatbot_home(request, team_slug: str, experiment_id: int):
         "highlight_version_id": request.GET.get("version_id"),
         "usage_summary": usage_summary,
         "broadcast_form": BroadcastMessageForm(experiment),
-        "export_columns": EXPORT_COLUMNS,
+        "export_columns": export_columns_for_user(request.user),
         "breadcrumbs": [
             (_("Chatbots"), reverse("chatbots:chatbots_home", args=[team_slug])),
             (experiment.name, None),
@@ -347,7 +345,7 @@ def single_chatbot_home(request, team_slug: str, experiment_id: int):
     }
     session_table_url = reverse("chatbots:sessions-list", args=(team_slug, experiment_id))
 
-    columns = ExperimentSessionFilter.columns(request.team, single_experiment=experiment)
+    columns = ExperimentSessionFilter.columns(request.team, user=request.user, single_experiment=experiment)
     filter_context = get_filter_context_data(
         request.team,
         columns=columns,
@@ -683,7 +681,7 @@ def chatbot_version_operation_status(
     )
 
 
-class ChatbotSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class ChatbotSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     """View for rendering chatbot sessions table with filtering support."""
 
     model = ExperimentSession
@@ -703,7 +701,9 @@ class ChatbotSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixi
         query_set = query_set.filter(self.extra_filters())
         timezone = self.request.session.get("detected_tz", None)
         session_filter = self.filter_class()
-        return session_filter.apply(query_set, filter_params=FilterParams.from_request(self.request), timezone=timezone)
+        return session_filter.apply(
+            query_set, filter_params=FilterParams.from_request(self.request), timezone=timezone, user=self.request.user
+        )
 
     def get_table(self, **kwargs):
         """Configure the table, then attach per-page prefetches and hide columns this page does not show.
@@ -721,8 +721,8 @@ class ChatbotSessionsTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixi
         return table
 
     def _show_annotation_queues(self) -> bool:
-        """Whether this page shows queue membership: the view opts in and the team has the flag."""
-        return self.show_annotation_queues and flag_is_active_for_team(self.request.team, Flags.HUMAN_ANNOTATIONS.slug)
+        """Whether this page shows queue membership: the view opts in and the user can view queues."""
+        return self.show_annotation_queues and self.request.user.has_perm("human_annotations.view_annotationqueue")
 
     def _hidden_columns(self) -> tuple[str, ...]:
         """Columns this request leaves out of the table."""
@@ -776,12 +776,20 @@ def chatbot_session_details_view(request, team_slug: str, experiment_id: uuid.UU
 @login_and_team_required
 @permission_required("experiments.download_chats", raise_exception=True)
 def export_chatbot_session_messages(request, team_slug: str, experiment_id: uuid.UUID, session_id: str):
+    """Stream a session CSV and signal the browser when the download response starts."""
     session = get_object_or_404(
         ExperimentSession, experiment__public_id=experiment_id, external_id=session_id, team=request.team
     )
-    rows = generate_export_rows(session.experiment, ExperimentSession.objects.filter(id=session.id))
+    rows = generate_export_rows(
+        session.experiment,
+        ExperimentSession.objects.filter(id=session.id),
+        columns=export_column_keys_for_user(request.user),
+    )
     response = StreamingHttpResponse(export_rows_to_csv_stream(rows), content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{session.external_id}_messages_export.csv"'
+    download_token = request.GET.get("download_token", "")
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", download_token):
+        response.set_cookie(f"session_export_download_{download_token}", "1", max_age=60, samesite="Lax")
     return response
 
 
@@ -1024,11 +1032,11 @@ class AllSessionsHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templa
     template_name = "chatbots/all_sessions_home.html"
     permission_required = "experiments.view_experimentsession"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         table_url = reverse("chatbots:all_sessions_list", kwargs={"team_slug": team_slug})
         filter_context = get_filter_context_data(
             team=self.request.team,
-            columns=ExperimentSessionFilter.columns(self.request.team),
+            columns=ExperimentSessionFilter.columns(self.request.team, user=self.request.user),
             filter_class=ExperimentSessionFilter,
             table_url=table_url,
             table_container_id="data-table",

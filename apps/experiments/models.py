@@ -8,7 +8,6 @@ import uuid
 from datetime import UTC, datetime
 from functools import cached_property
 from typing import Self, cast
-from uuid import uuid4
 
 import markdown
 from django.conf import settings
@@ -35,12 +34,18 @@ from django_cryptography.fields import encrypt
 from field_audit import audit_fields
 from field_audit.models import AuditAction, AuditingManager
 
+from apps.chat.exceptions import ModelRefusedTurnError, ProviderConfigurationError
 from apps.chat.models import Chat, ChatMessage, ChatMessageType
 from apps.chatbots.version_resolver import resolve_published_or_working
-from apps.events.versioning import TriggerSyncMode, sync_triggers
 from apps.experiments import model_audit_fields
 from apps.experiments.exceptions import ChannelAlreadyUtilizedException
-from apps.experiments.versioning import VersionDetails, VersionField, VersionsMixin, VersionsObjectManagerMixin, differs
+from apps.experiments.versioning import (
+    ExperimentVersionSpec,
+    VersionDetails,
+    VersionField,
+    VersionsMixin,
+    VersionsObjectManagerMixin,
+)
 from apps.generics.chips import Chip
 from apps.generics.components import render_component
 from apps.moderation.enforcement import is_participant_blocked
@@ -55,7 +60,7 @@ from apps.utils.deletion import (
     has_related_pipeline_references,
 )
 from apps.utils.fields import SanitizedJSONField
-from apps.utils.models import BaseModel
+from apps.utils.models import BaseModel, UpdatedAtOnPartialSaveMixin
 from apps.utils.time import seconds_to_human
 from apps.web.dynamic_filters.datastructures import ColumnFilterData, FilterParams
 from apps.web.meta import absolute_url
@@ -279,12 +284,6 @@ class ConsentForm(BaseTeamModel, VersionsMixin):
         self.experiments.update(consent_form_id=Subquery(consent_form_id), audit_action=AuditAction.AUDIT)
         return True
 
-    def create_new_version(self, save=True):  # ty: ignore[invalid-method-override]
-        new_version = super().create_new_version(save=False)
-        new_version.is_default = False
-        new_version.save()
-        return new_version
-
     def get_fields_to_exclude(self):
         return [*super().get_fields_to_exclude(), "is_default"]
 
@@ -472,6 +471,7 @@ class AgentTools(models.TextChoices):
     APPEND_TO_SESSION_STATE = "append-to-session-state", gettext("Append to Session State")
     INCREMENT_SESSION_STATE_COUNTER = "increment-session-state-counter", gettext("Increment Session State Counter")
     CALCULATOR = "calculator", gettext("Calculator")
+    ATTACH_CARD = "attach-card", gettext("Attach Card (CommCare Connect)")
 
     @classmethod
     def reminder_tools(cls) -> list[Self]:
@@ -504,50 +504,6 @@ class Experiment(BaseTeamModel, VersionsMixin):
     # link straight to a version number.
     has_version_specific_url = True
 
-    # Every concrete model field must appear in exactly one of the two sets below
-    # (enforced by a guard test). Version creation clones the whole row, so a new
-    # field is versioned content unless it is explicitly classified as identity/state.
-    VERSIONED_CONTENT_FIELDS = frozenset(
-        {
-            "name",
-            "description",
-            "pipeline",
-            "seed_message",
-            "consent_form",
-            "voice_provider",
-            "synthetic_voice",
-            "conversational_consent_enabled",
-            "voice_response_behaviour",
-            "echo_transcript",
-            "trace_provider",
-            "trace_sample_rate",
-            "participant_allowlist",
-            "debug_mode_enabled",
-            "file_uploads_enabled",
-        }
-    )
-    """The versioned snapshot: fields cloned into a version on publish, and the
-    surface a revert copies from a version back onto the working row."""
-
-    VERSION_IDENTITY_FIELDS = frozenset(
-        {
-            "id",
-            "team",
-            "owner",
-            "public_id",
-            "created_at",
-            "updated_at",
-            "working_version",
-            "version_number",
-            "is_default_version",
-            "is_archived",
-            "version_description",
-            "create_version_task_id",
-        }
-    )
-    """Row identity, version bookkeeping, and lifecycle/admin state: fixed up after
-    cloning (or owned by a single row) and never copied between rows in a family."""
-
     # Null for a chatbot created by a client-credentials (machine) token, which has no user.
     # ``CASCADE`` is retained deliberately: nullable permits an ownerless row, it does not change
     # what happens when an owner *is* deleted.
@@ -567,6 +523,13 @@ class Experiment(BaseTeamModel, VersionsMixin):
         default="",
         help_text="If set, send this message to the bot when the session starts, "
         "and prompt the user with the initial response.",
+    )
+    unavailable_message = models.TextField(
+        blank=True,
+        default="",
+        db_default="",
+        help_text="Sent after the default error reply when the chatbot cannot respond, "
+        "for example when its LLM provider is unavailable.",
     )
     public_id = models.UUIDField(default=uuid.uuid4, unique=True)
     consent_form = models.ForeignKey(
@@ -631,7 +594,6 @@ class Experiment(BaseTeamModel, VersionsMixin):
         blank=True,
         default="",
     )
-    debug_mode_enabled = models.BooleanField(default=False)
     create_version_task_id = models.CharField(max_length=128, blank=True)
     file_uploads_enabled = models.BooleanField(
         default=False,
@@ -891,89 +853,20 @@ class Experiment(BaseTeamModel, VersionsMixin):
     def release_version_operation_lock(cls, experiment_id: int):
         cls.objects.get_all().filter(id=experiment_id).update(create_version_task_id="", audit_action=AuditAction.AUDIT)
 
-    @transaction.atomic()
-    def create_new_version(  # ty: ignore[invalid-method-override]
+    def create_new_version(  # ty: ignore[incompatible-method-override]
         self,
         version_description: str | None = None,
         make_default: bool = False,
         is_copy: bool = False,
         name: str | None = None,
     ):
-        """
-        Creates a copy of an experiment as a new version of the original experiment.
-        """
+        """Publish a snapshot of this working chatbot, or copy it into a new working chatbot."""
         if make_default and is_copy:
             raise ValueError("Cannot make a copy of an experiment the default version")
-
-        version_number = self.version_number
-        if not is_copy:
-            self.version_number = version_number + 1
-            self.save(update_fields=["version_number"])
-
-        # Fetch a new instance so the previous instance reference isn't simply being updated. I am not 100% sure
-        # why simply chaing the pk, id and _state.adding wasn't enough.
-        new_version = super().create_new_version(save=False, is_copy=is_copy)
-        new_version.version_description = version_description or ""
-        new_version.public_id = uuid4()
-        new_version.version_number = version_number
-
-        if not is_copy and (new_version.version_number == 1 or make_default):
-            new_version.is_default_version = True
-
-        if make_default:
-            self.versions.filter(is_default_version=True).update(
-                is_default_version=False, audit_action=AuditAction.AUDIT
-            )
+        spec = ExperimentVersionSpec()
         if is_copy:
-            new_version.name = name if name is not None else new_version.name + "_copy"
-            new_version.version_number = 1
-        new_version.save()
-
-        if not is_copy:
-            # nothing to do for copy - just reference the same object in the new copy
-            self._copy_attr_to_new_version("consent_form", new_version)
-            new_version.save(update_fields=["consent_form"])
-
-        # Version the pipeline before the triggers so a trigger referencing this experiment's own
-        # pipeline pins to the version just created here rather than spawning a redundant one.
-        self._copy_pipeline_to_new_version(new_version, is_copy)
-        sync_triggers(self, new_version, mode=TriggerSyncMode.COPY if is_copy else TriggerSyncMode.PUBLISH)
-
-        return new_version
-
-    @transaction.atomic()
-    def revert_to_version(self, version: Experiment) -> None:
-        """Revert this working experiment to the content of ``version``.
-
-        Versioned content fields are copied from the version onto the working row and the working
-        pipeline is reset to the version's pipeline (see ``Pipeline.revert_to_version``). The
-        operation is non-destructive: no version rows are modified and ``is_default_version`` is
-        left untouched.
-        """
-        if not self.is_working_version:
-            raise ValueError("Can only revert the working version of an experiment")
-        if version.get_working_version_id() != self.id:
-            raise ValueError("Can only revert to a version of this experiment")
-
-        # `pipeline` and `consent_form` are versioned content but need special handling: the working
-        # pipeline is reset in place rather than re-pointed, and the consent form is remapped to its
-        # working version rather than the version's frozen copy.
-        for field in self.VERSIONED_CONTENT_FIELDS - {"pipeline", "consent_form"}:
-            setattr(self, field, getattr(version, field))
-
-        self.consent_form = version.consent_form.get_working_version() if version.consent_form else None
-        self.save()
-
-        self._revert_pipeline_to_version(version)
-        sync_triggers(version, self, mode=TriggerSyncMode.REVERT)
-
-    def _revert_pipeline_to_version(self, version: Experiment) -> None:
-        """Reset the working pipeline in place to ``version``'s pipeline (see ``Pipeline.revert_to_version``)."""
-        if not version.pipeline:
-            return
-        if not self.pipeline:
-            raise ValueError("Cannot revert pipeline: working experiment has no pipeline")
-        self.pipeline.revert_to_version(version.pipeline)
+            return spec.copy(self, name=name, version_description=version_description or "")
+        return spec.publish(self, version_description=version_description or "", make_default=make_default)
 
     def get_fields_to_exclude(self):
         return [*super().get_fields_to_exclude(), "is_default_version", "public_id", "version_description"]
@@ -1044,41 +937,6 @@ class Experiment(BaseTeamModel, VersionsMixin):
             channel.restore()
         return skipped
 
-    def _copy_pipeline_to_new_version(self, new_version, is_copy: bool = False):
-        if not self.pipeline:
-            return
-        new_pipeline = self.pipeline.create_new_version(is_copy=is_copy)
-        if is_copy:
-            new_pipeline.name = new_version.name
-            new_pipeline.save(update_fields=["name"])
-        new_version.pipeline = new_pipeline
-        new_version.save(update_fields=["pipeline"])
-
-    def _copy_attr_to_new_version(self, attr_name, new_version: Experiment):
-        """Copies the attribute `attr_name` to the new version by creating a new version of the related record and
-        linking that to `new_version`
-
-        If the related field's version matches the current value, link it to the new experiment version; otherwise,
-        create a new version of it.
-        Q: Why?
-        A: When a new experiment version is created, the a new version is also created for the related field. If no
-        new changes was made to this new version by the time we want to create another version of the experiment, it
-        would make sense to add the already versioned related field to the versioned experiment instead of creating yet
-        another version of it.
-        """
-        attr_instance = getattr(self, attr_name)
-        if not attr_instance:
-            return
-
-        latest_attr_version = attr_instance.latest_version
-
-        if latest_attr_version and not differs(
-            attr_instance, latest_attr_version, exclude_model_fields=latest_attr_version.get_fields_to_exclude()
-        ):
-            setattr(new_version, attr_name, latest_attr_version)
-        else:
-            setattr(new_version, attr_name, attr_instance.create_new_version())
-
     @property
     def latest_version(self):
         return (
@@ -1102,6 +960,7 @@ class Experiment(BaseTeamModel, VersionsMixin):
             VersionField(group_name="General", name="name", raw_value=self.name),
             VersionField(group_name="General", name="description", raw_value=self.description),
             VersionField(group_name="General", name="seed_message", raw_value=self.seed_message),
+            VersionField(group_name="General", name="unavailable_message", raw_value=self.unavailable_message),
             # Consent
             VersionField(group_name="Consent", name="consent_form", raw_value=self.consent_form),
             VersionField(
@@ -1183,6 +1042,10 @@ class Participant(BaseTeamModel):
             models.Index(fields=["created_at"], name="participant_created_at_idx"),
             # The export API pages every resource by (updated_at, id).
             models.Index(fields=["updated_at", "id"], name="participant_updated_at_id_idx"),
+            models.Index(fields=["remote_id"], name="participant_remote_id_idx"),
+            # Trigram indexes on UPPER(identifier) and UPPER(name), which serve the participant
+            # filter's `icontains`, are created in migration 0158 with raw SQL: Django renders an
+            # OpClass over an expression as invalid SQL unless django.contrib.postgres is installed.
         ]
 
     @classmethod
@@ -1562,7 +1425,7 @@ class ExperimentSessionObjectManager(models.Manager):
         return queryset.annotate_with_message_count().order_by(last_activity_expression().desc())
 
 
-class ExperimentSession(BaseTeamModel):
+class ExperimentSession(UpdatedAtOnPartialSaveMixin, BaseTeamModel):
     """
     An individual session, e.g. an instance of a chat with an experiment
     """
@@ -1775,7 +1638,8 @@ class ExperimentSession(BaseTeamModel):
             trace_info: Metadata for adding to the trace
             fail_silently: Exceptions will not be suppresed if this is True
             use_experiment: The experiment whose data to use. This is useful for multi-bot setups where we want a
-            specific child bot to handle the check-in.
+            specific child bot to handle the check-in. Defaults to the published version, or the working version
+            if none is published.
             message_text: A message to deliver to the participant directly, bypassing the LLM.
         """
         if (instruction_prompt is None) == (message_text is None):
@@ -1801,7 +1665,7 @@ class ExperimentSession(BaseTeamModel):
         trace_service = None
         try:
             with transaction.atomic(), current_team(self.team):
-                experiment = use_experiment or self.experiment
+                experiment = use_experiment or self.experiment_version
                 trace_service = TracingService.create_for_experiment(experiment)
                 with trace_service.trace_or_span(
                     name=f"{experiment.name} - {trace_info.name}",
@@ -1817,11 +1681,14 @@ class ExperimentSession(BaseTeamModel):
                     span.set_outputs({"response": bot_message})
                     return trace_service.get_trace_metadata()
         except Exception as e:
-            log.exception(f"Could not send message to experiment session {self.id}. Reason: {e}")
+            if isinstance(e, ProviderConfigurationError):
+                log.warning("Could not send message to experiment session %s. Reason: %s", self.id, e)
+            else:
+                log.exception(f"Could not send message to experiment session {self.id}. Reason: {e}")
             if not fail_silently:
-                if trace_service:
-                    trace_metadata = trace_service.get_trace_metadata()
-                    e.trace_metadata = trace_metadata
+                # ModelRefusedTurnError exposes trace_metadata as a read-only property.
+                if trace_service and not isinstance(e, ModelRefusedTurnError):
+                    setattr(e, "trace_metadata", trace_service.get_trace_metadata())  # noqa: B010
                 raise e
 
     def _resolve_ad_hoc_message(
@@ -1876,7 +1743,7 @@ class ExperimentSession(BaseTeamModel):
             ExperimentHistoryManager,
         )
 
-        experiment = use_experiment or self.experiment
+        experiment = use_experiment or self.experiment_version
         history_manager = ExperimentHistoryManager(session=self, experiment=experiment, trace_service=trace_service)
         bot = EventBot(self, experiment, trace_info, history_manager)
         return bot.get_user_message(instruction_prompt)
@@ -1916,7 +1783,13 @@ class ExperimentSession(BaseTeamModel):
 
     @cached_property
     def experiment_version(self) -> Experiment:
-        """The Chatbot Version this session executes against — Published if one exists, Working otherwise."""
+        """The Chatbot Version this session executes against.
+
+        A session bound to a version snapshot uses that snapshot. Otherwise this is the Published Version if one
+        exists, else the Working Version.
+        """
+        if not self.experiment.is_working_version:
+            return self.experiment
         return resolve_published_or_working(self.experiment)
 
     @cached_property

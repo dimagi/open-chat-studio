@@ -32,31 +32,31 @@ class LinkProcessorMixin:
         return _update_href(el), start, end
 
 
-class OcsLinkInlineProcessor(LinkProcessorMixin, LinkInlineProcessor):  # ty: ignore[invalid-method-override]
+class OcsLinkInlineProcessor(LinkProcessorMixin, LinkInlineProcessor):  # ty: ignore[incompatible-method-override]
     pass
 
 
-class OcsReferenceInlineProcessor(LinkProcessorMixin, ReferenceInlineProcessor):  # ty: ignore[invalid-method-override]
+class OcsReferenceInlineProcessor(LinkProcessorMixin, ReferenceInlineProcessor):  # ty: ignore[incompatible-method-override]
     pass
 
 
-class OcsShortReferenceInlineProcessor(LinkProcessorMixin, ShortReferenceInlineProcessor):  # ty: ignore[invalid-method-override]
+class OcsShortReferenceInlineProcessor(LinkProcessorMixin, ShortReferenceInlineProcessor):  # ty: ignore[incompatible-method-override]
     pass
 
 
-class FileShortReferenceInlineProcessor(LinkProcessorMixin, ShortReferenceInlineProcessor):  # ty: ignore[invalid-method-override]
+class FileShortReferenceInlineProcessor(LinkProcessorMixin, ShortReferenceInlineProcessor):  # ty: ignore[incompatible-method-override]
     pass
 
 
-class OcsImageInlineProcessor(LinkProcessorMixin, ImageInlineProcessor):  # ty: ignore[invalid-method-override]
+class OcsImageInlineProcessor(LinkProcessorMixin, ImageInlineProcessor):  # ty: ignore[incompatible-method-override]
     pass
 
 
-class OcsImageReferenceInlineProcessor(LinkProcessorMixin, ImageReferenceInlineProcessor):  # ty: ignore[invalid-method-override]
+class OcsImageReferenceInlineProcessor(LinkProcessorMixin, ImageReferenceInlineProcessor):  # ty: ignore[incompatible-method-override]
     pass
 
 
-class OcsShortImageReferenceInlineProcessor(LinkProcessorMixin, ShortImageReferenceInlineProcessor):  # ty: ignore[invalid-method-override]
+class OcsShortImageReferenceInlineProcessor(LinkProcessorMixin, ShortImageReferenceInlineProcessor):  # ty: ignore[incompatible-method-override]
     pass
 
 
