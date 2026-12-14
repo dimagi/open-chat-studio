@@ -18,7 +18,7 @@ class BaseFileFormSet(forms.BaseModelFormSet):
             raise forms.ValidationError(f"File extensions not supported: {', '.join(invalid_extensions)}")
         return super().clean()
 
-    def save(self, request):  # ty: ignore[invalid-method-override]
+    def save(self, request):  # ty: ignore[incompatible-method-override]
         files = super().save(commit=False)
         for file in files:
             file.team = request.team

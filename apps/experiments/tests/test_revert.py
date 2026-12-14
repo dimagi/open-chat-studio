@@ -12,6 +12,7 @@ from apps.pipelines.tests.utils import (
 )
 from apps.utils.factories.events import EventActionFactory, StaticTriggerFactory, TimeoutTriggerFactory
 from apps.utils.factories.experiment import ExperimentFactory, SourceMaterialFactory
+from apps.utils.factories.pipelines import PipelineFactory
 from apps.utils.factories.service_provider_factories import LlmProviderFactory, LlmProviderModelFactory
 
 
@@ -76,9 +77,29 @@ def test_revert_restores_fields_and_remaps_pipeline_to_working_records():
 
     assert experiment.name == "Original"
 
-    # Node params reference the working source material, not the versioned snapshot.
+    # The node relation references the working source material, not the versioned snapshot.
     llm_node = Node.objects.get(pipeline=experiment.pipeline, type=LLMResponseWithPrompt.__name__)
-    assert llm_node.params["source_material_id"] == str(source_material.id)
+    assert llm_node.source_material_id == source_material.id
+    assert llm_node.params["source_material_id"] == source_material.id
+
+
+@pytest.mark.django_db()
+def test_revert_rebuilds_a_working_pipeline_that_is_not_the_family_of_the_versions_pipeline():
+    """A working chatbot can hold a pipeline other than the working record of its versions' pipelines."""
+    experiment, _nodes, source_material = _build_experiment_with_pipeline()
+    version = experiment.create_new_version(make_default=True)
+    replacement = PipelineFactory.create(team=experiment.team)
+    experiment.pipeline = replacement
+    experiment.save()
+
+    experiment.revert_to_version(version)
+    experiment.refresh_from_db()
+
+    assert version.pipeline.working_version_id != replacement.id
+    assert experiment.pipeline_id == replacement.id
+    llm_node = Node.objects.get(pipeline=replacement, type=LLMResponseWithPrompt.__name__)
+    assert llm_node.source_material_id == source_material.id
+    assert replacement.node_set.count() == version.pipeline.node_set.count()
 
 
 @pytest.mark.django_db()

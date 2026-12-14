@@ -305,15 +305,12 @@ class TestRequest:
         criteria = _sent(httpx_mock)["questions"]["wants_refund"]["criteria"]
         assert criteria == {"true": "Asks for money back", "false": None}
 
-    def test_state_carries_the_conversation(self, httpx_mock, jev_ids, session):
+    def test_state_carries_only_the_conversation(self, httpx_mock, jev_ids, session):
         httpx_mock.add_response(url=URL, json=_answers())
 
         _run(_node(jev_ids, session), session)
 
-        state = _sent(httpx_mock)["state"]
-        assert state["input"] == "I was charged twice"
-        assert state["participant_data"] == {"plan": "pro"}
-        assert state["temp_state"] == {"user_input": "I was charged twice"}
+        assert _sent(httpx_mock)["state"] == {"input": "I was charged twice", "history": []}
 
 
 class TestResults:

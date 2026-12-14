@@ -65,18 +65,21 @@ class BaseEvaluator(BaseModel):
 class SpanSelectorMixin(BaseModel):
     span_type: SpanType = Field(
         default="reply",
-        title="Span",
-        description="What the evaluator judges: the whole reply, or one node, tool call or LLM call of the generation",
+        title="What to evaluate",
+        description="The whole bot reply, or one pipeline node, tool call or LLM call made while generating it",
+        json_schema_extra=UiSchema(
+            enum_labels=["The whole bot reply", "A pipeline node", "A tool call", "An LLM call"],
+        ),
     )
     span_name: str = Field(
         default="",
-        title="Span name",
-        description="The node name, tool name or LLM node name to select; leave empty for the whole reply",
+        title="Name",
+        description="The name of the node, tool or LLM node to select",
     )
     span_as_response: bool = Field(
         default=False,
-        title="Use the span's output as the generated response",
-        description="Judge the selected span's output in place of the bot's reply",
+        title="Evaluate this step's output instead of the bot's reply",
+        description="The step's output replaces the bot's reply as the response the evaluator judges",
         json_schema_extra=UiSchema(widget=Widgets.toggle),
     )
 
@@ -144,7 +147,7 @@ LLM_PROVIDER_FIELDS = ("llm_provider_id", "llm_provider_model_id")
 
 
 class LlmEvaluator(SpanSelectorMixin, LLMResponseMixin, BaseEvaluator):
-    model_config = ConfigDict(evaluator_schema=EvaluatorSchema(label="LLM Evaluator", icon="fa-robot"))  # ty: ignore[invalid-key]
+    model_config = ConfigDict(evaluator_schema=EvaluatorSchema(label="LLM Evaluator", icon="fa-robot"))  # ty: ignore[unknown-typed-dict-constructor-key]
 
     prompt: str = Field(
         description=(
@@ -274,10 +277,10 @@ class PythonEvaluator(SpanSelectorMixin, BaseEvaluator, RestrictedPythonExecutio
     """Runs python"""
 
     model_config = ConfigDict(
-        evaluator_schema=EvaluatorSchema(  # ty: ignore[invalid-key]
+        evaluator_schema=EvaluatorSchema(
             label="Python Evaluator",
             icon="fa-solid fa-file-code",
-        )
+        )  # ty: ignore[unknown-typed-dict-constructor-key]
     )
     code: str = Field(
         default=DEFAULT_FUNCTION,

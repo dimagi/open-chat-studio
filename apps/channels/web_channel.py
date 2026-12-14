@@ -103,7 +103,7 @@ class WebChannel(ChannelBase):
         )
 
     @classmethod
-    def start_new_session(  # ty: ignore[invalid-method-override]
+    def start_new_session(  # ty: ignore[incompatible-method-override]
         cls,
         working_experiment: Experiment,
         participant_identifier: str,

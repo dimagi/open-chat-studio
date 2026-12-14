@@ -133,10 +133,10 @@ before the package is on npm.
    `apps/channels/migrations/` that triggers the notification on deploy, with the
    version and release notes inline:
 
-        from apps.data_migrations.utils.migrations import RunDataMigration
+        from apps.data_migrations.utils.migrations import DeferDataMigration
 
         operations = [
-            RunDataMigration(
+            DeferDataMigration(
                 "notify_widget_version_release",
                 command_options={
                     "force": True,
@@ -148,7 +148,10 @@ before the package is on npm.
         ]
 
    `widget_version` defaults to `LATEST_VERSION` and `changelog_url` to the chat
-   widget docs, so both can be omitted. Every team with an embedded-widget
+   widget docs, so both can be omitted. The migration must depend on
+   `("data_migrations", "0002_deferreddatamigration")`; the notification is sent
+   after `migrate` finishes (see
+   [deferred data migrations](custom_migrations.md#deferred-data-migrations)). Every team with an embedded-widget
    channel gets an INFO notification linking to their widget chatbots and the
    changelog. The command slug is fixed; Django tracks each migration's single
    run, so `force=True` is required and nothing needs bumping. Preview with:
@@ -173,12 +176,13 @@ before the package is on npm.
 3. Add a data migration in `apps/channels/migrations/` that triggers the
    notification on deploy (see `0027_notify_widget_deprecation_below_0_6_0.py`):
 
-        from apps.data_migrations.utils.migrations import RunDataMigration
+        from apps.data_migrations.utils.migrations import DeferDataMigration
 
         operations = [
-            RunDataMigration("notify_deprecated_widget_versions", command_options={"force": True}),
+            DeferDataMigration("notify_deprecated_widget_versions", command_options={"force": True}),
         ]
 
+   The migration must depend on `("data_migrations", "0002_deferreddatamigration")`.
    The command slug is fixed; Django tracks each migration's single run, so
    nothing needs bumping. Teams with affected channels (running a deprecated
    version and active in the last 90 days) get an in-app notification on deploy;

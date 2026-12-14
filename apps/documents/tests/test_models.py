@@ -10,7 +10,7 @@ from apps.files.models import FileChunkEmbedding
 from apps.service_providers.llm_service.index_managers import LocalIndexManager, RemoteIndexManager
 from apps.utils.factories.documents import CollectionFactory, DocumentSourceFactory
 from apps.utils.factories.files import FileFactory
-from apps.utils.factories.service_provider_factories import LlmProviderFactory
+from apps.utils.factories.service_provider_factories import AuthProviderFactory, LlmProviderFactory
 
 
 @pytest.mark.django_db()
@@ -248,6 +248,27 @@ class TestDocumentSource:
         document_source.refresh_from_db()
         assert document_source.is_archived
         delete_document_source_task.assert_called_once_with(document_source.id)
+
+    @mock.patch("apps.documents.tasks.delete_document_source_task.delay")
+    def test_archive_document_source_releases_auth_provider(self, delete_document_source_task):
+        auth_provider = AuthProviderFactory.create()
+        document_source = DocumentSourceFactory.create(collection__team=auth_provider.team, auth_provider=auth_provider)
+
+        document_source.archive()
+
+        document_source.refresh_from_db()
+        assert document_source.auth_provider_id is None
+
+    @mock.patch("apps.documents.tasks.delete_collection_task.delay")
+    def test_archive_collection_releases_auth_provider_of_its_sources(self, delete_collection_task):
+        auth_provider = AuthProviderFactory.create()
+        document_source = DocumentSourceFactory.create(collection__team=auth_provider.team, auth_provider=auth_provider)
+
+        assert document_source.collection.archive() is True
+
+        document_source.refresh_from_db()
+        assert document_source.is_archived
+        assert document_source.auth_provider_id is None
 
 
 class TestJSONCollectionSourceConfig:

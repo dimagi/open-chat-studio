@@ -110,7 +110,7 @@ class BinaryFieldDefinition(BaseFieldDefinition):
 
     @property
     def python_type(self) -> type:
-        return Literal[0, 1]  # ty: ignore[invalid-return-type]
+        return Literal[0, 1]  # ty: ignore[invalid-explicit-return]
 
     @property
     def pydantic_fields(self) -> dict:

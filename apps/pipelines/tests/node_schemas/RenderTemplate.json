@@ -31,7 +31,7 @@
   "ui:can_add": true,
   "ui:can_delete": true,
   "ui:deprecated": false,
-  "ui:documentation_link": "/concepts/pipelines/nodes/#template",
+  "ui:documentation_link": "/concepts/pipelines/nodes/#render-a-template-node",
   "ui:flow_node_type": "pipelineNode",
   "ui:icon": "fa-solid fa-robot",
   "ui:label": "Render a template",

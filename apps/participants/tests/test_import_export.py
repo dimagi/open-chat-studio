@@ -1,13 +1,16 @@
 import csv
 import io
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 from django.db import IntegrityError
 from django.http import HttpResponse
+from django.utils.http import content_disposition_header  # ty: ignore[missing-module-member]
 
 from apps.channels.models import ChannelPlatform
 from apps.experiments.models import Participant, ParticipantData
+from apps.participants import import_export
 from apps.participants.import_export import export_participant_data_to_response, process_participant_import
 
 
@@ -400,3 +403,24 @@ class TestExportParticipantDataToResponse:
         response = export_participant_data_to_response(team_with_users, experiment, queryset)
         expected = f"participants_{team_with_users.slug}_{experiment.name}.csv"
         assert expected in response["Content-Disposition"]
+
+
+@pytest.mark.parametrize(
+    "experiment_name",
+    [
+        pytest.param('bot "v2"; prod', id="quotes-and-semicolon"),
+        pytest.param("bot\r\ninjected", id="crlf"),
+        pytest.param("bot_café", id="non-ascii"),
+    ],
+)
+def test_export_participant_data_escapes_content_disposition(monkeypatch, experiment_name):
+    team = SimpleNamespace(slug="my-team")
+    experiment = SimpleNamespace(name=experiment_name)
+    participants_query = MagicMock()
+    participants_query.order_by.return_value = []
+    monkeypatch.setattr(import_export.ParticipantData.objects, "filter", lambda **kwargs: MagicMock(only=lambda *a: []))
+
+    response = export_participant_data_to_response(team, experiment, participants_query)
+
+    expected_filename = f"participants_my-team_{experiment_name}.csv"
+    assert response["Content-Disposition"] == content_disposition_header(True, expected_filename)

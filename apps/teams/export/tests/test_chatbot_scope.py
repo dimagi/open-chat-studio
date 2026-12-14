@@ -450,7 +450,7 @@ def test_scope_registry_matches_the_manifest():
 
 def test_the_excluded_classes_are_exactly_the_brief():
     excluded = {label for label, rule in CHATBOT_SCOPE_REGISTRY.items() if rule.build_q is None}
-    assert {label.split(".")[0] for label in excluded} == {"evaluations", "human_annotations", "analysis"}
+    assert {label.split(".")[0] for label in excluded} == {"evaluations", "human_annotations"}
 
 
 def test_participants_are_reread_under_a_selection():
