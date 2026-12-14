@@ -2,7 +2,7 @@ import logging
 
 from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import ValidationError
-from django.db import models, transaction
+from django.db import models
 from django.db.models import Exists, F, OuterRef, Q
 from django.urls import reverse
 from field_audit import audit_fields
@@ -169,6 +169,7 @@ class CustomActionOperation(BaseModel, VersionsMixin):
     custom_action = models.ForeignKey(CustomAction, on_delete=models.CASCADE)
     operation_id = models.CharField(max_length=255)
     _operation_schema = models.JSONField(default=dict)
+    is_archived = models.BooleanField(default=False, db_default=False)
 
     objects = CustomActionOperationManager()
 
@@ -202,17 +203,6 @@ class CustomActionOperation(BaseModel, VersionsMixin):
     def get_model_id(self, with_holder=True):
         holder_id = self.node_id if with_holder else ""
         return make_model_id(holder_id, self.custom_action_id, self.operation_id)
-
-    @transaction.atomic()
-    def create_new_version(self, new_node=None, is_copy=False):  # ty: ignore[lost-keyword-for-regular-parameter]
-        if new_node is None:
-            raise ValueError("new_node must be provided")
-        new_instance = super().create_new_version(save=False, is_copy=is_copy)
-        new_instance.node = new_node
-        if not is_copy:
-            new_instance.operation_schema = get_standalone_schema_for_action_operation(new_instance)
-        new_instance.save()
-        return new_instance
 
     def _get_version_details(self) -> VersionDetails:
         return VersionDetails(

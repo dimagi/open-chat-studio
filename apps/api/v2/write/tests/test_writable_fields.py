@@ -20,7 +20,7 @@ from apps.api.v2.write.serializers import (
     RejectsUnwritableKeys,
 )
 from apps.chatbots.forms import ChatbotSettingsForm
-from apps.experiments.models import ExperimentVersionSpec
+from apps.experiments.versioning import ExperimentVersionSpec
 
 
 def _writable_model_fields(serializer) -> set[str]:

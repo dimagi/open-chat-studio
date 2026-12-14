@@ -1,3 +1,4 @@
+from itertools import count
 from typing import Any
 from uuid import uuid4
 
@@ -306,6 +307,10 @@ def _with_node_id_and_name(name: str, default_name: str, params: dict):
     return params
 
 
+# One sequence for this process, so a default name never repeats.
+_node_seq = count()
+
+
 def _node_id(name: str, default_name: str | None = None):
     name = name or default_name or str(uuid4())
-    return f"{name}-{str(uuid4())[-4:]}"
+    return f"{name}-{next(_node_seq)}"

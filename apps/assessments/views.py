@@ -7,6 +7,7 @@ from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.contenttypes.models import ContentType
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.http import content_disposition_header  # ty: ignore[missing-module-member]
 from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
 
@@ -342,7 +343,7 @@ def export_concordance_csv(request: HttpRequest, team_slug: str) -> HttpResponse
 
     filename = f"concordance_{eval_config.name}_{queue.name}_{field_name}.csv".replace(" ", "_")
     response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Content-Disposition"] = content_disposition_header(True, filename)
 
     writer = csv.writer(response)
     writer.writerow(

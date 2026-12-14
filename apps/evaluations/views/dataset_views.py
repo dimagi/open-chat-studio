@@ -16,6 +16,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import escape
+from django.utils.http import content_disposition_header  # ty: ignore[missing-module-member]
 from django.utils.translation import gettext as _
 from django.views import View
 from django.views.decorators.http import require_http_methods, require_POST
@@ -636,11 +637,12 @@ def download_dataset_csv(request, team_slug: str, pk: int):
     """Download dataset as CSV with expanded context and metadata columns."""
     dataset = get_object_or_404(EvaluationDataset, id=pk, team=request.team)
 
+    filename = f"{dataset.name}_dataset.csv"
     messages = dataset.messages.order_by("id").all()
     if not messages:
         # Return empty CSV with headers
         response = HttpResponse(content_type="text/csv")
-        response["Content-Disposition"] = f"attachment; filename={dataset.name}_dataset.csv"
+        response["Content-Disposition"] = content_disposition_header(True, filename)
         writer = csv.writer(response)
         writer.writerow(["id", "input_content", "output_content", "history"])
         return response
@@ -661,9 +663,8 @@ def download_dataset_csv(request, team_slug: str, pk: int):
     headers.extend([f"session_state.{key}" for key in session_state_keys])
     headers.append("history")
 
-    filename = f"{dataset.name}_dataset.csv"
     response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = f"attachment; filename={filename}"
+    response["Content-Disposition"] = content_disposition_header(True, filename)
     writer = csv.writer(response)
 
     writer.writerow(headers)
