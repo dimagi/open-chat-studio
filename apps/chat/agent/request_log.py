@@ -36,6 +36,17 @@ class RequestAttempt:
     def duration_ms(self) -> int:
         return int((time.monotonic() - self.started) * 1000)
 
+    def redactor(self) -> "_Redactor":
+        auth_headers = {
+            name: value
+            for name, value in self.request.headers.items()
+            if self.unauthenticated_headers.get(name) != value
+        }
+        return _Redactor(auth_headers)
+
+    def scrub(self, text: str) -> str:
+        return self.redactor().scrub(text)
+
 
 def log_request(attempt: RequestAttempt) -> None:
     """Send the request log to the trace callbacks of the tool run making the request."""
@@ -55,10 +66,7 @@ def build_request_log(attempt: RequestAttempt) -> dict[str, Any]:
     unauthenticated ones; their values are removed from every field of the record.
     """
     request, response, error = attempt.request, attempt.response, attempt.error
-    auth_headers = {
-        name: value for name, value in request.headers.items() if attempt.unauthenticated_headers.get(name) != value
-    }
-    redactor = _Redactor(auth_headers)
+    redactor = attempt.redactor()
     return {
         "tool": attempt.tool_name,
         "custom_action": attempt.custom_action_name,
