@@ -178,7 +178,7 @@ class WidgetAuthLevel(models.IntegerChoices):
     Only meaningful for EMBEDDED_WIDGET channels. New channels default to the
     strictest level (SESSION_TOKEN); existing channels are migrated to the level
     matching the widget version they last reported. See
-    docs/developer_guides/widget_versioning.md and issue #3858.
+    docs/developer_guides/code_systems/widget_authentication.md and issue #3858.
     """
 
     NONE = 0, "None (pre-0.5.1 legacy)"
