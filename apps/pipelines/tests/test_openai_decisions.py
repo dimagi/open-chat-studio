@@ -98,9 +98,7 @@ class TestDecisionNode:
             },
             {"type": "predicate", "name": "wants_refund", "instructions": "The participant asks for a refund."},
         ]
-        state = json.loads(body["input"])
-        assert state["participant_data"] == {"plan": "pro"}
-        assert state["temp_state"] == {"user_input": "I was charged twice"}
+        assert json.loads(body["input"]) == {"input": "I was charged twice", "history": []}
 
     def test_writes_each_answer_and_a_null_yes_no_confidence(self, httpx_mock, openai_decision_ids, session):
         score = {"name": "frustration", "type": "score", "score": 0.8, "confidence": 0.7, "probabilities": []}
