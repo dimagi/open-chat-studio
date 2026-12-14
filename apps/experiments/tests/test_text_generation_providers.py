@@ -11,6 +11,7 @@ from apps.service_providers.llm_service.default_models import MODELS_BY_KEY, Mod
 from apps.service_providers.models import LlmProviderModel
 from apps.utils.factories.experiment import ChatMessageFactory, ExperimentSessionFactory, ParticipantFactory
 from apps.utils.factories.service_provider_factories import LlmProviderFactory, LlmProviderModelFactory
+from apps.utils.factories.team import TeamFactory
 from apps.utils.tests.session_helpers import session_url
 
 
@@ -75,6 +76,31 @@ def test_translating_with_a_decision_model_of_a_chat_provider_is_refused(client,
     data = {"llm_provider": openai.id, "llm_provider_model": decision_model.id, "language": "spa"}
     translator = "apps.experiments.views.experiment.translate_messages_with_llm"
     with _decision_model("gpt-decide"), mock.patch(translator) as translate:
+        response = client.post(url, data)
+
+    translate.assert_not_called()
+    assert [str(m) for m in get_messages(response.wsgi_request)] == ["Selected provider or model not found."]
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    ("model_team", "model_type"),
+    [
+        pytest.param("other", "openai", id="another-teams-model"),
+        pytest.param("own", "anthropic", id="model-of-another-provider-type"),
+    ],
+)
+def test_translating_with_a_model_the_provider_cannot_use_is_refused(
+    client, experiment, session, providers, model_team, model_type
+):
+    openai, _jev, _jev_model = providers
+    team = experiment.team if model_team == "own" else TeamFactory.create()
+    model = LlmProviderModelFactory.create(team=team, type=model_type, name="gpt-x")
+    client.force_login(experiment.owner)
+
+    url = session_url(name="experiments:translate_messages", experiment=experiment, session=session)
+    data = {"llm_provider": openai.id, "llm_provider_model": model.id, "language": "spa"}
+    with mock.patch("apps.experiments.views.experiment.translate_messages_with_llm") as translate:
         response = client.post(url, data)
 
     translate.assert_not_called()

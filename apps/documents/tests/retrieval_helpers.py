@@ -9,7 +9,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 from django.conf import settings
-from waffle.testutils import override_flag
 
 from apps.documents.models import CollectionFile, FileStatus
 from apps.documents.rerankers import RerankedDocument, Reranker
@@ -19,8 +18,6 @@ from apps.service_providers.models import LlmProviderTypes
 from apps.utils.factories.documents import CollectionFactory
 from apps.utils.factories.files import FileChunkEmbeddingFactory, FileFactory
 from apps.utils.factories.service_provider_factories import LlmProviderFactory
-
-HYBRID_FLAG = "flag_hybrid_search"
 
 
 def voyage_response(*pairs: tuple[int, float]):
@@ -83,7 +80,7 @@ class StubReranker(Reranker):
         return self._ranking
 
 
-def search_with_reranker(collection, query, reranker, *, hybrid=False, **search_kwargs):
+def search_with_reranker(collection, query, reranker, **search_kwargs):
     """Run `search_collection` with `reranker` as the collection's reranker.
 
     `Collection.get_reranker` is stubbed rather than the provider SDK so these tests exercise the
@@ -92,8 +89,7 @@ def search_with_reranker(collection, query, reranker, *, hybrid=False, **search_
     """
     with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
         with mock.patch.object(type(collection), "get_reranker", return_value=reranker):
-            with override_flag(HYBRID_FLAG, active=hybrid):
-                return search_collection(collection, query, **search_kwargs)
+            return search_collection(collection, query, **search_kwargs)
 
 
 def rerankable_collection(**kwargs):

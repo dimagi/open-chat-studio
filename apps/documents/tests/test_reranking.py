@@ -10,13 +10,11 @@ from unittest import mock
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from waffle.testutils import override_flag
 
 from apps.documents.models import Collection, SearchLanguage
 from apps.documents.rerankers import RerankedDocument, RerankerError, VoyageReranker
 from apps.documents.retrieval import MAX_RERANK_CONTEXT_CHARS, search_collection
 from apps.documents.tests.retrieval_helpers import (
-    HYBRID_FLAG,
     StubReranker,
     add_chunk,
     make_indexed_collection,
@@ -118,15 +116,21 @@ class TestRerankStage:
         assert "header 0" in reranker.calls[1][1][0]
         assert len(eight_candidates) == len(two_candidates)
 
-    @pytest.mark.parametrize("hybrid", [True, False], ids=["fused-candidates", "dense-candidates"])
-    def test_reranks_either_kind_of_candidate_list(self, hybrid):
+    @pytest.mark.parametrize(
+        "query",
+        [
+            pytest.param("capital of France", id="fused-candidates"),
+            pytest.param("nonexistentterm", id="dense-candidates"),
+        ],
+    )
+    def test_reranks_either_kind_of_candidate_list(self, query):
         """The stage can handle a fused ranking or a dense fallback with no lexical hits."""
         collection, file = make_indexed_collection(search_language=SearchLanguage.ENGLISH)
         first = add_chunk(collection, file, "Paris is the capital of France.", unit_vector(0))
         second = add_chunk(collection, file, "Lyon is a city in France.", unit_vector(1))
 
         reranker = StubReranker([RerankedDocument(1, 0.9), RerankedDocument(0, 0.1)])
-        results = search_with_reranker(collection, "capital of France", reranker, top_k=2, hybrid=hybrid)
+        results = search_with_reranker(collection, query, reranker, top_k=2)
 
         assert {result.id for result in results} == {first.id, second.id}
         assert results[0].rerank_score == 0.9
@@ -311,9 +315,8 @@ class TestRerankContextConditioning:
         far = add_chunk(collection, file, "beta", unit_vector(1))
 
         with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-            with override_flag(HYBRID_FLAG, active=False):
-                with_context = search_collection(collection, "alpha", top_k=2, context="something")
-                without_context = search_collection(collection, "alpha", top_k=2)
+            with_context = search_collection(collection, "alpha", top_k=2, context="something")
+            without_context = search_collection(collection, "alpha", top_k=2)
 
         assert [chunk.id for chunk in with_context] == [chunk.id for chunk in without_context] == [near.id, far.id]
 
@@ -327,20 +330,10 @@ class TestRerankerGating:
     def test_builds_a_reranker_for_the_configured_provider_and_model(self):
         collection, _ = rerankable_collection(rerank_model="rerank-2-lite")
 
-        with override_flag(HYBRID_FLAG, active=True):
-            reranker = collection.get_reranker()
+        reranker = collection.get_reranker()
 
         assert isinstance(reranker, VoyageReranker)
         assert reranker._model == "rerank-2-lite"
-
-    def test_flag_off_builds_nothing(self):
-        """The regression guarantee: a collection can be fully configured for reranking and still
-        behave exactly as it did before, until the flag is turned on for its team."""
-        collection, _ = rerankable_collection()
-
-        with override_flag(HYBRID_FLAG, active=False):
-            assert collection.get_reranker() is None
-            assert collection.reranking_enabled is False
 
     def test_remote_indexes_build_nothing(self):
         """A remote index's chunks live at the provider and never reach a ranking stage OCS
@@ -348,8 +341,7 @@ class TestRerankerGating:
         collection, _ = rerankable_collection()
         collection.is_remote_index = True
 
-        with override_flag(HYBRID_FLAG, active=True):
-            assert collection.get_reranker() is None
+        assert collection.get_reranker() is None
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -365,9 +357,8 @@ class TestRerankerGating:
         collection, _ = rerankable_collection()
         setattr(collection, field, value)
 
-        with override_flag(HYBRID_FLAG, active=True):
-            assert collection.reranking_enabled is False
-            assert collection.get_reranker() is None
+        assert collection.reranking_enabled is False
+        assert collection.get_reranker() is None
 
     def test_deciding_reads_no_provider_row(self):
         """`reranking_enabled` is asked on every search, and the chat search tools ask it before
@@ -380,12 +371,10 @@ class TestRerankerGating:
         collection, _ = rerankable_collection()
         collection = Collection.objects.get(id=collection.id)
 
-        with override_flag(HYBRID_FLAG, active=True):
-            with CaptureQueriesContext(connection) as queries:
-                assert collection.reranking_enabled is True
+        with CaptureQueriesContext(connection) as queries:
+            assert collection.reranking_enabled is True
 
-        # `team` is fetched for the flag lookup; the provider row must not be.
-        assert not [query for query in queries.captured_queries if "llmprovider" in query["sql"].lower()]
+        assert queries.captured_queries == []
 
     def test_a_provider_without_a_rerank_endpoint_builds_nothing(self, caplog):
         """Only Voyage offers one. Every other provider's service raises NotImplementedError,
@@ -394,8 +383,7 @@ class TestRerankerGating:
         collection.reranker_provider = LlmProviderFactory.create(team=collection.team)
 
         with caplog.at_level(logging.WARNING, logger="ocs.documents"):
-            with override_flag(HYBRID_FLAG, active=True):
-                assert collection.get_reranker() is None
+            assert collection.get_reranker() is None
 
         assert "no rerank endpoint" in caplog.text
 
@@ -411,8 +399,7 @@ class TestRerankerGating:
         )
 
         with caplog.at_level(logging.WARNING, logger="ocs.documents"):
-            with override_flag(HYBRID_FLAG, active=True):
-                assert collection.get_reranker() is None
+            assert collection.get_reranker() is None
 
         assert "belongs to another team" in caplog.text
 
@@ -427,8 +414,7 @@ class TestRerankerGating:
         )
 
         with caplog.at_level(logging.WARNING, logger="ocs.documents"):
-            with override_flag(HYBRID_FLAG, active=True):
-                assert collection.get_reranker() is None
+            assert collection.get_reranker() is None
 
         assert "credentials are not usable" in caplog.text
         assert "no rerank endpoint" not in caplog.text
@@ -449,8 +435,7 @@ class TestRerankingThroughTheProvider:
         with mock.patch("voyageai.Client") as client_cls:
             client_cls.return_value.rerank.return_value = voyage_response((1, 0.91), (0, 0.12))
             with mock.patch.object(type(collection), "get_query_vector", return_value=unit_vector(0)):
-                with override_flag(HYBRID_FLAG, active=True):
-                    results = search_collection(collection, "alpha", top_k=2)
+                results = search_collection(collection, "alpha", top_k=2)
 
         # Dense search puts `first` on top; the provider's ranking overrides it.
         assert [result.id for result in results] == [second.id, first.id]

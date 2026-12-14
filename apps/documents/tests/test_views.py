@@ -1026,8 +1026,7 @@ class TestQueryCollectionView:
                     mock.Mock(index=0, relevance_score=0.21),
                 ]
             )
-            with override_flag("flag_hybrid_search", active=True):
-                response = self._get(client, collection)
+            response = self._get(client, collection)
 
         assert response.status_code == 200
         html = response.content.decode()
@@ -1038,12 +1037,12 @@ class TestQueryCollectionView:
         assert "reranker scoring each document against the query" in html
 
     def test_renders_the_distance_when_reranking_is_off(self, collection_with_chunks, client):
-        """The regression guarantee at the surface the user sees: flag off and the preview is the
-        page it has always been."""
+        """With no reranker configured the preview shows the dense distance."""
         collection, _ = collection_with_chunks
+        collection.reranker_provider = None
+        collection.save()
 
-        with override_flag("flag_hybrid_search", active=False):
-            response = self._get(client, collection)
+        response = self._get(client, collection)
 
         html = response.content.decode()
         assert html.index("leave is accrued monthly") < html.index("the office is in Cape Town")
@@ -1056,8 +1055,7 @@ class TestQueryCollectionView:
         collection, _ = collection_with_chunks
 
         with mock.patch.object(VoyageReranker, "rerank", side_effect=RerankerError("provider is down")):
-            with override_flag("flag_hybrid_search", active=True):
-                response = self._get(client, collection)
+            response = self._get(client, collection)
 
         assert response.status_code == 200
         html = response.content.decode()

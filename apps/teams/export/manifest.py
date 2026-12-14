@@ -83,6 +83,7 @@ MANIFEST_ENTRIES: list[ManifestEntry] = [
     ManifestEntry("chat.chatattachment", "chat_attachments", "pk"),
     ManifestEntry("chat.chatmessage", "chat_messages", "updated_at_id"),
     ManifestEntry("trace.trace", "traces", "pk"),
+    ManifestEntry("trace.customactionrequest", "custom_action_requests", "pk"),
     ManifestEntry("pipelines.pipelinechathistory", "pipeline_chat_histories", "updated_at_id"),
     ManifestEntry("pipelines.pipelinechatmessages", "pipeline_chat_messages", "pk"),
     ManifestEntry("events.scheduledmessage", "scheduled_messages", "updated_at_id"),
@@ -102,8 +103,6 @@ MANIFEST_ENTRIES: list[ManifestEntry] = [
     ManifestEntry("human_annotations.annotationitem", "annotation_items", "updated_at_id"),
     ManifestEntry("human_annotations.annotation", "annotations", "updated_at_id"),
     ManifestEntry("human_annotations.annotationqueueaggregate", "annotation_queue_aggregates", "updated_at_id"),
-    ManifestEntry("analysis.transcriptanalysis", "transcript_analyses", "updated_at_id"),
-    ManifestEntry("analysis.analysisquery", "analysis_queries", "pk"),
     ManifestEntry("cost_tracking.usagerecord", "usage_records", "pk"),
     # Generic-FK models last: their content_object can point at many models, so every possible target
     # is imported before them.
@@ -136,6 +135,9 @@ EXCLUDE_REGISTRY: dict[str, list[str]] = {
         "files_export_task_id",
         "is_migrating",
         "exportable_experiments",
+        "deletion_requested_at",
+        "deletion_requested_by",
+        "deletion_notify_recipients",
         *TEAM_SETTINGS_FIELDS,
     ],
     "users.customuser": ["password", "user_permissions", "is_staff", "is_superuser"],
@@ -189,7 +191,6 @@ TEAM_PATH_REGISTRY: dict[str, str | list[str]] = {
         "input_chat_message__chat__team",
         "evaluationdataset__team",
     ],
-    "analysis.analysisquery": "analysis__team",
 }
 
 # Additional queryset filters applied after team scoping, for models that need row-level exclusions

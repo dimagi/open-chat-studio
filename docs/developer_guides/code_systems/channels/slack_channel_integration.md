@@ -98,7 +98,7 @@ CSRF_TRUSTED_ORIGINS = ["https://<your-ngrok-subdomain>.ngrok.io"]
 2. Click **Add integration**, expand **Messaging**, and select **Slack**.
 3. Click **Connect Slack** — you'll be redirected to Slack's authorization screen.
 
-See the user guide on [OCS Messaging Providers](https://docs.openchatstudio.com/concepts/team/messaging_providers/).
+See the user guide on [OCS Messaging Providers](https://docs.openchatstudio.com/concepts/team/integrations/messaging_providers/).
 
 ## 10. Authorize in Slack
 

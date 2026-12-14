@@ -10,10 +10,12 @@ from pydantic import BaseModel, Field, computed_field
 
 from apps.teams.utils import flag_is_active_for_team
 
+from .datastructures import FilterParams
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from .datastructures import ColumnFilterData, FilterParams
+    from .datastructures import ColumnFilterData
 
 logger = logging.getLogger("ocs.filters")
 
@@ -95,24 +97,35 @@ class MultiColumnFilter:
                 )
 
     @classmethod
-    def available_filters(cls, team) -> list[ColumnFilter]:
-        """The filters `team` may use: those with no `required_flag`, or whose flag is active for it."""
-        return [f for f in cls.filters if f.is_available_for(team)]
+    def available_filters(cls, team, user=None) -> list[ColumnFilter]:
+        """The filters `user` may use in `team`: see `ColumnFilter.is_available_for`."""
+        return [f for f in cls.filters if f.is_available_for(team, user)]
 
     @classmethod
     def columns(cls, team, **kwargs) -> dict[str, dict]:
-        instances = [f.prepare(team, **kwargs) for f in cls.available_filters(team)]
+        instances = [f.prepare(team, **kwargs) for f in cls.available_filters(team, kwargs.get("user"))]
         return {filter_component.query_param: filter_component.model_dump() for filter_component in instances}
+
+    @classmethod
+    def restrict_params(cls, filter_params: FilterParams, user) -> FilterParams:
+        """Drop the filters in `filter_params` that use a filter `user` lacks the permission for."""
+        forbidden = {f.query_param for f in cls.filters if not f.is_permitted_for(user)}
+        if not forbidden:
+            return filter_params
+        return FilterParams(column_filters=[f for f in filter_params.filters if f.column not in forbidden])
 
     def prepare_queryset(self, queryset):
         """Hook for subclasses to modify the queryset before applying filters."""
         return queryset
 
-    def apply(self, queryset: QuerySet, filter_params: FilterParams, timezone=None) -> QuerySet:
+    def apply(self, queryset: QuerySet, filter_params: FilterParams, timezone=None, user=None) -> QuerySet:
         """Applies the filters to the given queryset based on the `self.filter_params`.
 
         Every filter is applied, including one whose `required_flag` is off, so saved filters
-        keep working after a flag is turned off.
+        keep working after a flag is turned off. When `user` is given, filters they lack the
+        `required_permission` for are ignored; see `restrict_params`. Callers handling a
+        request pass the user. Code that applies stored filters (background tasks) passes
+        none, so params must be restricted before they are stored or handed to a task.
 
         Contract: every `ColumnFilter` in `self.filters` must produce a queryset with at
         most one row per outer-model row. There is no trailing ``.distinct()`` to dedupe
@@ -124,6 +137,8 @@ class MultiColumnFilter:
         traversal, and ``ChatMessageTagsFilter`` for the chat-or-message tag check.
         """
         queryset = self.prepare_queryset(queryset)
+        if user is not None:
+            filter_params = self.restrict_params(filter_params, user)
 
         for filter_component in self.filters:
             queryset = filter_component.apply(queryset, filter_params, timezone)
@@ -144,6 +159,7 @@ class ColumnFilter(BaseModel):
     Attributes:
         query_param: The name of the query parameter used in the URL to identify this filter.
         required_flag: A feature flag that must be active for the team before the filter is offered.
+        required_permission: A permission the user must have before the filter is offered.
     """
 
     query_param: str
@@ -152,15 +168,25 @@ class ColumnFilter(BaseModel):
     column: str | None = None
     description: str = ""
     required_flag: str | None = Field(default=None, exclude=True)
+    required_permission: str | None = Field(default=None, exclude=True)
 
     @computed_field
     @property
     def operators(self) -> list[Operators]:
         return FIELD_TYPE_FILTERS[self.type]
 
-    def is_available_for(self, team) -> bool:
-        """True when the filter needs no feature flag, or `team` has the flag active."""
-        return self.required_flag is None or flag_is_active_for_team(team, self.required_flag)
+    def is_available_for(self, team, user=None) -> bool:
+        """True when `team` has the filter's feature flag active and `user` has its permission.
+
+        A filter with a `required_permission` is never available without a user.
+        """
+        if self.required_flag is not None and not flag_is_active_for_team(team, self.required_flag):
+            return False
+        return self.is_permitted_for(user)
+
+    def is_permitted_for(self, user) -> bool:
+        """True when the filter needs no permission, or `user` has it."""
+        return self.required_permission is None or (user is not None and user.has_perm(self.required_permission))
 
     def prepare(self, team, **kwargs) -> ColumnFilter:
         """Return this filter, or a copy with options set -- `filters` lists on
@@ -288,7 +314,7 @@ def _schema_option(option: str | dict[str, Any]) -> str | dict[str, Any]:
     return {"id": option["id"], "label": str(option.get("label", option["id"]))}
 
 
-def get_filter_schema(filter_class: type[MultiColumnFilter], team=None) -> dict[str, dict]:
+def get_filter_schema(filter_class: type[MultiColumnFilter], team=None, user=None) -> dict[str, dict]:
     """Extract static schema from a MultiColumnFilter for use in AI prompts.
 
     Returns a dict keyed by query_param with label, type, description, and operators.
@@ -296,9 +322,9 @@ def get_filter_schema(filter_class: type[MultiColumnFilter], team=None) -> dict[
     as a plain value or an `{"id", "label"}` dict, so agents can use values directly without a tool call.
     Dynamic filters (whose options come from prepare()) have no options entry, signalling that
     get_filter_options must be called to discover valid IDs.
-    Does not call prepare(). When `team` is given, filters whose feature flag is off for it are left out.
+    Does not call prepare(). When `team` is given, filters `user` may not use in it are left out.
     """
-    filters = filter_class.filters if team is None else filter_class.available_filters(team)
+    filters = filter_class.filters if team is None else filter_class.available_filters(team, user)
     schema = {}
     for f in filters:
         entry: dict[str, Any] = {

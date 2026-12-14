@@ -1,3 +1,4 @@
+from itertools import count
 from typing import Any
 from uuid import uuid4
 
@@ -90,7 +91,9 @@ def create_pipeline_model(
     flow_nodes = [{"id": node["id"], "data": node} for node in nodes]
     layout, node_data = split_flow_data(Flow(edges=edges, nodes=flow_nodes))
     pipeline.data = layout.model_dump()
+    pipeline.save(update_fields=["data"])
     pipeline.update_nodes_from_data(node_data)
+    pipeline.refresh_from_db()
     return pipeline
 
 
@@ -343,6 +346,10 @@ def _with_node_id_and_name(name: str, default_name: str, params: dict):
     return params
 
 
+# One sequence for this process, so a default name never repeats.
+_node_seq = count()
+
+
 def _node_id(name: str, default_name: str | None = None):
     name = name or default_name or str(uuid4())
-    return f"{name}-{str(uuid4())[-4:]}"
+    return f"{name}-{next(_node_seq)}"

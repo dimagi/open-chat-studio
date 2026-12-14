@@ -1,6 +1,6 @@
 from django.contrib.postgres.operations import (
     AddIndexConcurrently,
-    RemoveIndexConcurrently,  # ty: ignore[unresolved-import]
+    RemoveIndexConcurrently,  # ty: ignore[missing-module-member]
 )
 from django.db import migrations, models
 

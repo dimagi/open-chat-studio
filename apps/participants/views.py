@@ -32,6 +32,7 @@ from apps.participants.forms import (
     ParticipantImportForm,
     TriggerBotForm,
 )
+from apps.participants.services import delete_participant
 from apps.teams.decorators import login_and_team_required
 from apps.teams.mixins import LoginAndTeamRequiredMixin
 from apps.utils.redirects import safe_redirect_url
@@ -98,7 +99,7 @@ def _sessions_panel_context(
     total_session_count = ExperimentSession.objects.filter(team=team, participant=participant).count()
     filter_context = get_filter_context_data(
         team=team,
-        columns=ParticipantSessionFilter.columns(team),
+        columns=ParticipantSessionFilter.columns(team, user=request.user),
         filter_class=ParticipantSessionFilter,
         table_url=reverse("chatbots:participant_sessions_list", args=[team.slug, participant.id]),
         table_container_id="participant-sessions-table",
@@ -209,7 +210,7 @@ class ParticipantHome(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Templa
     template_name = "generic/object_home.html"
     permission_required = "experiments.view_participant"
 
-    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs):  # ty: ignore[incompatible-method-override]
         table_url = reverse("participants:participant_table", kwargs={"team_slug": team_slug})
         filter_context = get_filter_context_data(
             self.request.team,
@@ -285,7 +286,7 @@ class CreateParticipant(LoginAndTeamRequiredMixin, PermissionRequiredMixin, Crea
         )
 
 
-class ParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[invalid-method-override]
+class ParticipantTableView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, SingleTableView):  # ty: ignore[lost-keyword-for-regular-parameter]
     model = Participant
     table_class = ParticipantTable
     template_name = "table/single_table.html"
@@ -569,7 +570,7 @@ class DeleteParticipant(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View
 
     def delete(self, request, team_slug: str, pk: int):
         participant = get_object_or_404(Participant, id=pk, team=request.team)
-        participant.delete()
+        delete_participant(participant)
         messages.success(request, "Participant deleted")
         return HttpResponse()
 

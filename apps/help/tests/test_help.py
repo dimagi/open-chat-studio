@@ -5,6 +5,7 @@ from unittest import mock
 
 import pydantic as pydantic_module
 import pytest
+from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory
 from pydantic import BaseModel
 
@@ -496,6 +497,7 @@ class TestRunAgentView:
         # Bypass @require_POST (already POST) and @login_and_team_required
         # by calling the innermost function via __wrapped__
         request.team = mock.Mock(id=1)
+        request.user = AnonymousUser()
         inner = run_agent.__wrapped__.__wrapped__
         return inner(request, team_slug="test-team", agent_name=agent_name)
 
@@ -540,6 +542,7 @@ class TestRunAgentView:
             content_type="application/json",
         )
         request.team = mock.Mock(id=1)
+        request.user = AnonymousUser()
 
         response = inner(request, team_slug="test-team", agent_name="filter")
 

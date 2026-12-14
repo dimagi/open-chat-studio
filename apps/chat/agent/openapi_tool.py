@@ -15,11 +15,13 @@ from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from openapi_pydantic import DataType, Parameter, Reference, Schema
 from pydantic import BaseModel, Field
 
+from apps.chat.agent.request_log import RequestAttempt, log_request
 from apps.ocs_notifications.notifications import (
     custom_action_api_failure_notification,
     custom_action_unexpected_error_notification,
 )
 from apps.service_providers.auth_service import AuthService
+from apps.service_providers.exceptions import ServiceProviderConfigError
 from apps.utils.openapi import OpenAPISpec
 from apps.utils.schema_utils import create_model_with_sanitized_names, sanitize_property_name
 from apps.utils.urlvalidate import InvalidURL, validate_user_input_url
@@ -96,7 +98,11 @@ class OpenAPIOperationExecutor:
         kwargs = {k: v.model_dump() if isinstance(v, BaseModel) else v for k, v in kwargs.items()}
 
         url = self._get_url(path_params)
-        with self.auth_service.get_http_client() as client:
+        try:
+            http_client = self.auth_service.get_http_client()
+        except ServiceProviderConfigError as e:
+            raise ToolException(str(e)) from None
+        with http_client as client:
             try:
                 return self.auth_service.call_with_retries(self._make_request, client, url, method, **kwargs)
             except httpx.HTTPStatusError as e:
@@ -126,21 +132,41 @@ class OpenAPIOperationExecutor:
         self, http_client: httpx.Client, url: str, method: str, **kwargs
     ) -> tuple[str, ToolArtifact | None]:
         logger.info("[%s] %s %s", self.function_def.name, method.upper(), url)
-        with http_client.stream(method.upper(), url, follow_redirects=False, **kwargs) as response:
+        request = http_client.build_request(method.upper(), url, **kwargs)
+        attempt = RequestAttempt(
+            tool_name=self.function_def.name,
+            custom_action_id=self.custom_action.id if self.custom_action else None,
+            custom_action_name=self.custom_action.name if self.custom_action else None,
+            request=request,
+            unauthenticated_headers=dict(request.headers),
+        )
+        try:
+            attempt.response = http_client.send(request, follow_redirects=False, stream=True)
             try:
-                response.raise_for_status()
-            except httpx.HTTPStatusError:
-                response.read()  # read the response to get the error message
-                raise
-            if content_disposition := response.headers.get("content-disposition"):
-                filename = self._get_filename_from_header(content_disposition)
-                if filename:
-                    logger.info("[%s] response with attachment: %s", self.function_def.name, filename)
-                    return self._get_artifact_response(content_disposition, filename, response)
+                return self._read_response(attempt.response)
+            finally:
+                attempt.response.close()
+        except Exception as e:
+            attempt.error = e
+            raise
+        finally:
+            log_request(attempt)
 
-            logger.info("[%s] response with content", self.function_def.name)
-            response.read()
-            return response.text, None
+    def _read_response(self, response: httpx.Response) -> tuple[str, ToolArtifact | None]:
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError:
+            response.read()  # read the response to get the error message
+            raise
+        if content_disposition := response.headers.get("content-disposition"):
+            filename = self._get_filename_from_header(content_disposition)
+            if filename:
+                logger.info("[%s] response with attachment: %s", self.function_def.name, filename)
+                return self._get_artifact_response(content_disposition, filename, response)
+
+        logger.info("[%s] response with content", self.function_def.name)
+        response.read()
+        return response.text, None
 
     def _get_artifact_response(self, content_disposition, filename, response):
         content_type = response.headers.get("Content-Type", "application/octet-stream")

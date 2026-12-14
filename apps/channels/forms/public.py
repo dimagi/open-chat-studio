@@ -1,7 +1,7 @@
 import secrets
 
 from django import forms
-from django.contrib.postgres.forms import SimpleArrayField  # ty: ignore[unresolved-import]
+from django.contrib.postgres.forms import SimpleArrayField  # ty: ignore[import-not-found]
 
 from apps.channels.forms.base import ExtraFormBase
 from apps.channels.forms.widgets import LinesField, PublicLinkParams
