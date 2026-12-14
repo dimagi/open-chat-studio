@@ -1,9 +1,12 @@
 import csv
 import io
+from types import SimpleNamespace
 
 import pytest
 from django.urls import reverse
+from django.utils.http import content_disposition_header  # ty: ignore[missing-module-member]
 
+from apps.assessments import views as assessment_views
 from apps.assessments.score_writers import write_scores_from_evaluation_result
 from apps.evaluations.models import EvaluationResult
 from apps.human_annotations.models import Annotation, AnnotationStatus
@@ -156,3 +159,32 @@ def test_concordance_requires_evaluation_and_annotation_permissions(client, url_
     response = client.get(reverse(url_name, args=[team.slug]))
 
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("eval_name", "queue_name"),
+    [
+        pytest.param('eval "1"; x', "queue\\name", id="quotes-and-backslash"),
+        pytest.param("eval\r\nname", "queue", id="crlf"),
+        pytest.param("éval", "file_d_attente", id="non-ascii"),
+    ],
+)
+def test_export_concordance_csv_escapes_content_disposition(monkeypatch, eval_name, queue_name):
+    eval_config = SimpleNamespace(name=eval_name)
+    queue = SimpleNamespace(name=queue_name)
+    objects = iter([eval_config, queue])
+    monkeypatch.setattr(assessment_views, "get_object_or_404", lambda *args, **kwargs: next(objects))
+    monkeypatch.setattr(assessment_views, "_candidate_categorical_fields", lambda *args, **kwargs: ["verdict"])
+    monkeypatch.setattr(assessment_views, "_resolve_field_name", lambda *args, **kwargs: "verdict")
+    monkeypatch.setattr(
+        assessment_views,
+        "_build_concordance_rows",
+        lambda **kwargs: {"matched": [], "eval_only": [], "human_only": []},
+    )
+
+    request = SimpleNamespace(team=SimpleNamespace(), GET={"eval": "1", "queue": "2", "field": "verdict"})
+    view_func = assessment_views.export_concordance_csv.__wrapped__.__wrapped__
+    response = view_func(request, team_slug="team")
+
+    expected_filename = f"concordance_{eval_name}_{queue_name}_verdict.csv".replace(" ", "_")
+    assert response["Content-Disposition"] == content_disposition_header(True, expected_filename)
