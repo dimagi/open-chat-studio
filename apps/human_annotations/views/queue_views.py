@@ -41,6 +41,7 @@ from ..models import (
     QueueStatus,
 )
 from ..tables import AnnotationItemTable, AnnotationQueueTable, AnnotationSessionsSelectionTable
+from ..utils import forget_skipped_items
 
 User = get_user_model()
 
@@ -161,6 +162,8 @@ class AnnotationQueueDetail(LoginAndTeamRequiredMixin, PermissionRequiredMixin, 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         queue = self.object
+        # Skips only apply to one annotation run, and a run starts from this page
+        forget_skipped_items(self.request, queue)
         context["active_tab"] = "annotation_queues"
         context["breadcrumbs"] = [*queues_crumbs(self.request.team.slug), (queue.name, None)]
         context["progress"] = queue.get_progress()

@@ -19,12 +19,11 @@ from ..models import (
     AnnotationQueue,
     AnnotationStatus,
 )
-
-SKIPPED_ITEMS_SESSION_KEY = "annotation_skipped_items"
+from ..utils import SKIPPED_ITEMS_SESSION_KEY
 
 
 def _get_next_item(queue, user, exclude_ids=()):
-    """Get the next item for this user to annotate: oldest pending/in-progress not already reviewed by user."""
+    """Get the oldest pending/in-progress item not yet reviewed by this user and not in `exclude_ids`."""
     already_annotated = Annotation.objects.filter(
         item__queue=queue,
         reviewer=user,
@@ -155,7 +154,7 @@ class AnnotateQueue(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View):
         """
         skipped_ids = self._get_skipped_item_ids(queue)
         skip_param = self.request.GET.get("skip")
-        just_skipped_id = self._parse_item_id(skip_param)
+        just_skipped_id = self._to_int_or_none(skip_param)
         if just_skipped_id is not None and just_skipped_id not in skipped_ids:
             skipped_ids.append(just_skipped_id)
 
@@ -195,7 +194,7 @@ class AnnotateQueue(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View):
         self.request.session[SKIPPED_ITEMS_SESSION_KEY] = skipped
 
     @staticmethod
-    def _parse_item_id(value) -> int | None:
+    def _to_int_or_none(value) -> int | None:
         try:
             return int(value)
         except (TypeError, ValueError):

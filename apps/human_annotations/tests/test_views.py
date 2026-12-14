@@ -831,6 +831,25 @@ def test_invalid_skip_value_is_ignored(client, team_with_users, queue):
 
 
 @pytest.mark.django_db()
+def test_opening_queue_page_forgets_skipped_items(client, team_with_users, queue):
+    # Set up two items in one queue. item1 is created first, so it is normally shown first
+    item1, item2 = AnnotationItemFactory.create_batch(2, queue=queue, team=team_with_users)
+    queue_args = [team_with_users.slug, queue.pk]
+    url = reverse("human_annotations:annotate_queue", args=queue_args)
+
+    # Skip item1, so item2 is shown. `client` keeps its session between requests, like a browser
+    assert client.get(url, {"skip": item1.pk}).context["item"].pk == item2.pk
+
+    # Go back to the queue page, which has both the "Start Annotating" and "Annotate" buttons
+    client.get(reverse("human_annotations:queue_detail", args=queue_args))
+
+    # Start annotating again. The skip has been forgotten, so item1 is shown.
+    # `context` holds the values given to the template
+    response = client.get(url)
+    assert response.context["item"].pk == item1.pk
+
+
+@pytest.mark.django_db()
 def test_annotate_item_specific(client, team_with_users, queue):
     item = AnnotationItemFactory.create(queue=queue, team=team_with_users)
     url = reverse(
