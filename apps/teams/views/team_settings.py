@@ -23,8 +23,8 @@ from apps.teams.forms import (
     TeamMetadataForm,
     TeamPublicKeyForm,
 )
-from apps.teams.group_permissions import group_permissions_context
 from apps.teams.models import Invitation
+from apps.teams.services import group_permissions_context
 from apps.teams.settings_sections import SettingsSection, is_team_admin
 from apps.teams.utils import DEFAULT_SETTINGS_SECTION, section_url
 from apps.teams.views.integrations_views import get_integration_new_choices, get_integration_rows

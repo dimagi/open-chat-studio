@@ -13,8 +13,8 @@ from apps.teams.breadcrumbs import team_settings_crumb
 from apps.teams.decorators import login_and_team_required
 from apps.teams.exceptions import TeamPermissionError
 from apps.teams.forms import MembershipForm
-from apps.teams.group_permissions import group_permissions_context
 from apps.teams.models import Membership
+from apps.teams.services import group_permissions_context
 from apps.web.forms import set_form_fields_disabled
 
 

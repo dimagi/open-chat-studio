@@ -21,7 +21,7 @@ from apps.teams.backends import (
     create_default_groups,
     make_user_team_owner,
 )
-from apps.teams.group_permissions import get_group_permission_tables
+from apps.teams.services import get_group_permission_tables
 from apps.teams.utils import section_url
 from apps.utils.factories.team import TeamFactory
 from apps.utils.factories.user import UserFactory
