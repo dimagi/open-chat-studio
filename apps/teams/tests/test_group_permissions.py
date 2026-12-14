@@ -18,6 +18,7 @@ from apps.teams.backends import (
     CustomPermissionSetDef,
     GroupDef,
     add_user_to_team,
+    create_default_groups,
     make_user_team_owner,
 )
 from apps.teams.group_permissions import get_group_permission_tables
@@ -144,6 +145,7 @@ def team():
 def test_members_section_shows_group_permissions(client, team, is_admin):
     user = UserFactory()
     if is_admin:
+        create_default_groups()
         make_user_team_owner(team, user)
     else:
         add_user_to_team(team, user)
@@ -158,6 +160,7 @@ def test_members_section_shows_group_permissions(client, team, is_admin):
 
 @pytest.mark.django_db()
 def test_membership_page_shows_group_permissions(client, team):
+    create_default_groups()
     admin = UserFactory()
     make_user_team_owner(team, admin)
     membership = add_user_to_team(team, UserFactory())
