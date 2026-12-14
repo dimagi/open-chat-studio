@@ -8,7 +8,6 @@ import uuid
 from datetime import UTC, datetime
 from functools import cached_property
 from typing import Self, cast
-from uuid import uuid4
 
 import markdown
 from django.conf import settings
@@ -38,19 +37,14 @@ from field_audit.models import AuditAction, AuditingManager
 from apps.chat.exceptions import ModelRefusedTurnError, ProviderConfigurationError
 from apps.chat.models import Chat, ChatMessage, ChatMessageType
 from apps.chatbots.version_resolver import resolve_published_or_working
-from apps.events.versioning import TRIGGER_ACCESSORS, sync_triggers
 from apps.experiments import model_audit_fields
 from apps.experiments.exceptions import ChannelAlreadyUtilizedException
 from apps.experiments.versioning import (
-    Operation,
-    OwnedSet,
-    Reference,
-    Strategy,
+    ExperimentVersionSpec,
     VersionDetails,
     VersionField,
     VersionsMixin,
     VersionsObjectManagerMixin,
-    VersionSpec,
 )
 from apps.generics.chips import Chip
 from apps.generics.components import render_component
@@ -290,12 +284,6 @@ class ConsentForm(BaseTeamModel, VersionsMixin):
         self.experiments.update(consent_form_id=Subquery(consent_form_id), audit_action=AuditAction.AUDIT)
         return True
 
-    def create_new_version(self, save=True):  # ty: ignore[incompatible-method-override]
-        new_version = super().create_new_version(save=False)
-        new_version.is_default = False
-        new_version.save()
-        return new_version
-
     def get_fields_to_exclude(self):
         return [*super().get_fields_to_exclude(), "is_default"]
 
@@ -499,66 +487,6 @@ class AgentTools(models.TextChoices):
         if not include_end_session:
             excluded_tools.append(AgentTools.END_SESSION)
         return [(tool.value, tool.label) for tool in AgentTools if tool not in excluded_tools]
-
-
-def _sync_trigger_sets(working: Experiment, other: Experiment, operation: Operation) -> None:
-    """Carry the three trigger sets until the trigger models have specs of their own.
-
-    Publish and copy flow from the working chatbot to the new row; revert flows from the version
-    back onto the working chatbot."""
-    if operation is Operation.REVERT:
-        sync_triggers(other, working, mode=operation)
-    else:
-        sync_triggers(working, other, mode=operation)
-
-
-class ExperimentVersionSpec(VersionSpec):
-    """How a chatbot travels between its working row and its versions."""
-
-    class Meta:
-        model = "experiments.Experiment"
-        identity_fields = frozenset(
-            {
-                "id",
-                "team",
-                "owner",
-                "public_id",
-                "created_at",
-                "updated_at",
-                "working_version",
-                "version_number",
-                "is_default_version",
-                "is_archived",
-                "version_description",
-                "create_version_task_id",
-            }
-        )
-        regenerated_fields = {
-            "public_id": uuid4,
-            "create_version_task_id": str,
-            "version_description": str,
-            "is_default_version": bool,
-        }
-
-    consent_form = Reference(Strategy.REUSE_UNCHANGED)
-    pipeline = Reference(Strategy.NEW_VERSION, owned=True, provides="pipeline")
-    # After the pipeline: a trigger that references this chatbot's own pipeline pins to the
-    # version made just above.
-    triggers = OwnedSet(via=_sync_trigger_sets, accessors=TRIGGER_ACCESSORS, reads=("pipeline",))
-
-    def on_publish(self, working, version, *, version_description: str = "", make_default: bool = False, **options):
-        version.version_description = version_description
-        version.is_default_version = make_default or version.version_number == 1
-        if make_default:
-            working.versions.filter(is_default_version=True).update(
-                is_default_version=False, audit_action=AuditAction.AUDIT
-            )
-
-    def on_copy(self, working, copy, *, name: str | None = None, **options):
-        copy.name = name if name is not None else f"{copy.name}_copy"
-        if copy.pipeline:
-            copy.pipeline.name = copy.name
-            copy.pipeline.save(update_fields=["name"])
 
 
 @audit_fields(*model_audit_fields.EXPERIMENT_FIELDS, audit_special_queryset_writes=True)
@@ -937,7 +865,7 @@ class Experiment(BaseTeamModel, VersionsMixin):
             raise ValueError("Cannot make a copy of an experiment the default version")
         spec = ExperimentVersionSpec()
         if is_copy:
-            return spec.copy(self, name=name)
+            return spec.copy(self, name=name, version_description=version_description or "")
         return spec.publish(self, version_description=version_description or "", make_default=make_default)
 
     def get_fields_to_exclude(self):
