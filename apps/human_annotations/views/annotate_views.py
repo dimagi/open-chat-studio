@@ -20,8 +20,10 @@ from ..models import (
     AnnotationStatus,
 )
 
+SKIPPED_ITEMS_SESSION_KEY = "annotation_skipped_items"
 
-def _get_next_item(queue, user, skip_item_id=None):
+
+def _get_next_item(queue, user, exclude_ids=()):
     """Get the next item for this user to annotate: oldest pending/in-progress not already reviewed by user."""
     already_annotated = Annotation.objects.filter(
         item__queue=queue,
@@ -37,8 +39,8 @@ def _get_next_item(queue, user, skip_item_id=None):
         .select_related("session__chat", "session__participant", "session__experiment", "message")
         .order_by("created_at")
     )
-    if skip_item_id:
-        qs = qs.exclude(id=skip_item_id)
+    if exclude_ids:
+        qs = qs.exclude(id__in=exclude_ids)
     return qs.first()
 
 
@@ -119,8 +121,7 @@ class AnnotateQueue(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View):
         if not _check_assignee_access(queue, request.user):
             messages.error(request, "You are not assigned to this queue.")
             return redirect("human_annotations:queue_detail", team_slug=team_slug, pk=pk)
-        skip_item_id = request.GET.get("skip")
-        item = _get_next_item(queue, request.user, skip_item_id=skip_item_id)
+        item = self._get_next_item_after_skips(queue)
 
         if item is None:
             messages.info(request, "No more items to annotate in this queue.")
@@ -145,6 +146,60 @@ class AnnotateQueue(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View):
                 "breadcrumbs": _annotate_crumbs(request.team.slug, queue),
             },
         )
+
+    def _get_next_item_after_skips(self, queue):
+        """Get the next item, serving items the user skipped only after every other item.
+
+        Once only skipped items remain, the skip list is cleared and the user goes round them again,
+        starting with the oldest one that was not skipped just now.
+        """
+        skipped_ids = self._get_skipped_item_ids(queue)
+        skip_param = self.request.GET.get("skip")
+        just_skipped_id = self._parse_item_id(skip_param)
+        if just_skipped_id is not None and just_skipped_id not in skipped_ids:
+            skipped_ids.append(just_skipped_id)
+
+        user = self.request.user
+        item = _get_next_item(queue, user, exclude_ids=skipped_ids)
+        if item is None and skipped_ids:
+            skipped_ids = []
+
+            exclude_ids = []
+            if just_skipped_id is not None:
+                exclude_ids = [just_skipped_id]
+            item = _get_next_item(queue, user, exclude_ids=exclude_ids)
+
+            if item is None:
+                # Only the item just skipped is left, so show it again
+                item = _get_next_item(queue, user)
+
+            if item is not None:
+                messages.info(self.request, "You've reached the end of the queue. Showing the items you skipped.")
+
+        self._store_skipped_item_ids(queue, skipped_ids)
+        return item
+
+    def _get_skipped_item_ids(self, queue) -> list[int]:
+        """The IDs of the items this user has skipped in `queue` since they last went round the queue."""
+        skipped_by_queue = self.request.session.get(SKIPPED_ITEMS_SESSION_KEY, {})
+        queue_key = str(queue.pk)
+        skipped_ids = skipped_by_queue.get(queue_key, [])
+        return list(skipped_ids)
+
+    def _store_skipped_item_ids(self, queue, item_ids: list[int]) -> None:
+        skipped = dict(self.request.session.get(SKIPPED_ITEMS_SESSION_KEY, {}))
+        if item_ids:
+            skipped[str(queue.pk)] = item_ids
+        else:
+            skipped.pop(str(queue.pk), None)
+        self.request.session[SKIPPED_ITEMS_SESSION_KEY] = skipped
+
+    @staticmethod
+    def _parse_item_id(value) -> int | None:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
 
 
 class AnnotateItem(LoginAndTeamRequiredMixin, PermissionRequiredMixin, View):
