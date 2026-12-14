@@ -1,9 +1,8 @@
 # Collection Retrieval
 
 Retrieval is how an indexed collection turns a natural-language query into the handful of file
-chunks a chatbot puts in front of its LLM. Contextual retrieval has its own feature flag; hybrid
-search and reranking share another. Both are off by default, so a deployment that enables neither
-behaves exactly as OCS did before any of this existed.
+chunks a chatbot puts in front of its LLM. Hybrid search runs for every local index. Contextual
+retrieval and reranking run only for collections configured to use them.
 
 `apps.documents.retrieval.search_collection` is the single entry point. Both callers go through
 it — the chat search tools (`SearchIndexTool`, `SearchCollectionByIdTool` in
@@ -22,20 +21,17 @@ query ──► dense (pgvector)   ─┐
       ──► lexical (Postgres FTS) ─┘
 ```
 
-| Stage | Flag | Where |
+| Stage | Enabled by | Where |
 | --- | --- | --- |
-| Contextual chunk headers (indexing time) | `flag_contextual_retrieval` | `apps/service_providers/llm_service/contextualizer.py` |
-| Lexical search and RRF fusion | `flag_hybrid_search` | `apps/documents/retrieval.py` |
-| Reranking | `flag_hybrid_search` plus provider/model configuration | `apps/documents/rerankers.py` |
-
-Both are team-aware waffle flags (see [Feature Flags](../feature_flags.md)), so they can be
-enabled per team, by percentage, or globally, and rolled back without a deploy.
+| Contextual chunk headers (indexing time) | `enable_contextual_retrieval` plus contextualizer provider/model | `apps/service_providers/llm_service/contextualizer.py` |
+| Lexical search and RRF fusion | Always on | `apps/documents/retrieval.py` |
+| Reranking | `reranker_provider` and `rerank_model` | `apps/documents/rerankers.py` |
 
 ### Indexing: contextual chunk headers
 
 A chunk embedded in isolation carries no signal about which document it came from — "revenue grew
 3% over the previous quarter" does not say whose revenue or which quarter. When contextual
-retrieval is on, `LocalIndexManager._embed_file` asks a chat model for a short header situating
+retrieval is enabled on the collection, `LocalIndexManager._embed_file` asks a chat model for a short header situating
 each chunk in its document, stores it on `FileChunkEmbedding.context`, and embeds
 `context + "\n\n" + text` rather than the chunk alone. `FileChunkEmbedding.text` is never
 mutated: it stays the source of truth, and `contextualized_text` composes the two.
@@ -90,8 +86,8 @@ something that does not describe the candidate list it was sent leaves the searc
 ranking it already had, logs, and returns that. `Collection.get_reranker()` likewise returns
 `None` for every reason not to rerank rather than raising.
 
-`Collection.reranking_enabled` answers whether the stage will run at all. The hybrid-search flag
-must be active and both `reranker_provider` and `rerank_model` must be present. It answers from the
+`Collection.reranking_enabled` answers whether the stage will run at all: both
+`reranker_provider` and `rerank_model` must be present. It answers from the
 loaded collection instance without fetching the provider row.
 
 #### Context conditioning
@@ -109,12 +105,11 @@ context window — an unbounded context would push the query itself out of that 
 
 ## Enabling reranking for a collection
 
-1. Enable `flag_hybrid_search` for the team.
-2. Create a Voyage AI LLM provider for the team, if it does not already have one.
-3. On the collection, set `reranker_provider` to that provider. `rerank_model` defaults to
+1. Create a Voyage AI LLM provider for the team, if it does not already have one.
+2. On the collection, set `reranker_provider` to that provider. `rerank_model` defaults to
    `rerank-2` and `rerank_top_n` to 50.
 
-All three are required. Leaving the provider unset leaves reranking off, silently by design;
+Both are required. Leaving the provider unset leaves reranking off, silently by design;
 the failures that do log are the ones an operator cannot predict, such as a provider with no
 rerank endpoint, credentials the provider rejects, or a provider belonging to another team.
 

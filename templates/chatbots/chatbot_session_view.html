@@ -1,5 +1,5 @@
 {% extends "web/app/app_base.html" %}
-{% load form_tags humanize i18n json_tags static waffle_tags %}
+{% load form_tags humanize i18n json_tags static %}
 
 {% block app %}
   <div id="scroll-progress-bar"
@@ -210,25 +210,23 @@
               {% endif %}
             </dd>
           </div>
-          {% flag "flag_human_annotations" %}
-            {% if perms.human_annotations.add_annotationitem %}
-              <div>
-                <dt class="text-xs uppercase tracking-wide text-base-content/60">{% translate "Annotation Queues" %}</dt>
-                <dd class="text-sm mt-1 flex flex-wrap items-center gap-2">
-                  {% for name in annotation_queue_names %}
-                    <span class="badge badge-outline badge-sm">{{ name }}</span>
-                  {% endfor %}
-                  <button class="btn btn-xs btn-ghost"
-                          hx-get="{% url 'human_annotations:session_add_to_queue' request.team.slug experiment_session.external_id %}"
-                          hx-target="#add-to-queue-modal-container-{{ experiment_session.pk }}"
-                          hx-swap="innerHTML">
-                    <i class="fa-solid fa-plus"></i> {% translate "Add to Queue" %}
-                  </button>
-                  <div id="add-to-queue-modal-container-{{ experiment_session.pk }}"></div>
-                </dd>
-              </div>
-            {% endif %}
-          {% endflag %}
+          {% if perms.human_annotations.add_annotationitem %}
+            <div>
+              <dt class="text-xs uppercase tracking-wide text-base-content/60">{% translate "Annotation Queues" %}</dt>
+              <dd class="text-sm mt-1 flex flex-wrap items-center gap-2">
+                {% for name in annotation_queue_names %}
+                  <span class="badge badge-outline badge-sm">{{ name }}</span>
+                {% endfor %}
+                <button class="btn btn-xs btn-ghost"
+                        hx-get="{% url 'human_annotations:session_add_to_queue' request.team.slug experiment_session.external_id %}"
+                        hx-target="#add-to-queue-modal-container-{{ experiment_session.pk }}"
+                        hx-swap="innerHTML">
+                  <i class="fa-solid fa-plus"></i> {% translate "Add to Queue" %}
+                </button>
+                <div id="add-to-queue-modal-container-{{ experiment_session.pk }}"></div>
+              </dd>
+            </div>
+          {% endif %}
         </dl>
         {% if perms.annotations.add_usercomment %}
           <div x-data="{showComments: false}" class="mt-4">
@@ -325,8 +323,14 @@
   <script src="{% static 'js/sessionExport-bundle.js' %}"></script>
   <script>
     window.addEventListener('load', () => {
-      SiteJS.tagMultiselect.setupTagSelects();
-      SiteJS.scrollProgress.setupScrollProgress('#table-top');
+      // A bundle the browser never ran (blocked, or served empty from cache) leaves its
+      // SiteJS namespace undefined. Check each one so it cannot break the other's setup.
+      if (window.SiteJS?.tagMultiselect) {
+        window.SiteJS.tagMultiselect.setupTagSelects();
+      }
+      if (window.SiteJS?.scrollProgress) {
+        window.SiteJS.scrollProgress.setupScrollProgress('#table-top');
+      }
     });
   </script>
 {% endblock page_js %}

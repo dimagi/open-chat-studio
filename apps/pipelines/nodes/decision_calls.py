@@ -4,10 +4,6 @@ import json
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from langchain_core.callbacks import CallbackManager, CallbackManagerForLLMRun
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, LLMResult
-
 from apps.chat.exceptions import ProviderConfigurationError
 from apps.pipelines.models import PipelineChatHistoryModes
 from apps.service_providers.llm_service.decision_backend import (
@@ -19,6 +15,9 @@ from apps.service_providers.llm_service.decision_backend import (
 from apps.service_providers.llm_service.error_classification import AUTHENTICATION_MESSAGE
 
 if TYPE_CHECKING:
+    from langchain_core.callbacks import CallbackManagerForLLMRun
+    from langchain_core.messages import BaseMessage
+
     from apps.pipelines.nodes.context import NodeContext
     from apps.pipelines.nodes.decision_node import DecisionNode
     from apps.pipelines.nodes.nodes import RouterNode
@@ -28,6 +27,7 @@ if TYPE_CHECKING:
 # These bounds keep the conversation well inside a decision model's context; Jev reads at most 64k tokens.
 HISTORY_LIMIT = 20
 MESSAGE_CHARACTER_LIMIT = 2000
+INPUT_CHARACTER_LIMIT = 16000
 
 
 def ask_decisions(
@@ -53,17 +53,17 @@ def ask_decisions(
 
 
 def build_state(node: "DecidingNode", context: "NodeContext") -> dict:
-    """What the model is asked about: the input, the history the node is configured to see, and the session's data."""
+    """What the model is asked about: the input and the history the node is configured to see.
+
+    Participant data and session state reach the model only through the node's prompt, where the prompt
+    references them."""
     if context.session:
         history = node.get_history(exclude_message_id=context.input_message_id, limit=_history_limit(node))
     else:
         history = []
     return {
-        "input": context.input,
+        "input": context.input[:INPUT_CHARACTER_LIMIT],
         "history": [_history_entry(message) for message in history],
-        "participant_data": context.state.participant_data or {},
-        "session_state": context.state.session_state or {},
-        "temp_state": context.state.temp or {},
     }
 
 
@@ -73,14 +73,16 @@ def _history_limit(node: "DecidingNode") -> int:
     return HISTORY_LIMIT
 
 
-def _history_entry(message: BaseMessage) -> dict:
+def _history_entry(message: "BaseMessage") -> dict:
     return {"role": message.type, "content": message.text[:MESSAGE_CHARACTER_LIMIT]}
 
 
 def _start_call(
     node: "DecidingNode", backend: DecisionBackend, model_name: str, request_text: str
-) -> CallbackManagerForLLMRun:
+) -> "CallbackManagerForLLMRun":
     """Report the call to the run's callbacks as an LLM call, so tracers and cost tracking see it."""
+    from langchain_core.callbacks import CallbackManager  # noqa: PLC0415 - heavy lib, slow startup
+
     config = node._config or {}
     manager = CallbackManager.configure(
         inheritable_callbacks=config.get("callbacks"),
@@ -92,7 +94,10 @@ def _start_call(
     return run
 
 
-def _end_call(run: CallbackManagerForLLMRun, response: DecisionResponse) -> None:
+def _end_call(run: "CallbackManagerForLLMRun", response: DecisionResponse) -> None:
+    from langchain_core.messages import AIMessage  # noqa: PLC0415 - heavy lib, slow startup
+    from langchain_core.outputs import ChatGeneration, LLMResult  # noqa: PLC0415 - heavy lib, slow startup
+
     usage = response.usage
     message = AIMessage(
         content=json.dumps(response.raw_answers),

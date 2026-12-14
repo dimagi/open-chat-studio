@@ -44,6 +44,7 @@ IGNORED_MODELS = frozenset(
         "dashboard.dashboardcache",
         "dashboard.dashboardfilter",
         "data_migrations.custommigration",
+        "data_migrations.deferreddatamigration",
         "documents.documentsourcesynclog",
         "events.eventlog",
         "events.scheduledmessageattempt",

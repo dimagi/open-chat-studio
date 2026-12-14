@@ -29,7 +29,11 @@ def get_team_from_request(request: HttpRequest) -> CustomUser | None:
 
 
 def _get_api_key_object(request, model_class):
-    return model_class.objects.get_from_key(_get_api_key(request))
+    api_key = model_class.objects.get_from_key(_get_api_key(request))
+    # get_from_key checks the hash and the revoked flag, not expiry_date.
+    if api_key.has_expired:
+        raise model_class.DoesNotExist
+    return api_key
 
 
 def _get_api_key(request):

@@ -63,7 +63,7 @@ class TeamFilter(ChoiceColumnFilter):
         options = [{"id": t.id, "label": t.name} for t in teams]
         return self.model_copy(update={"options": options})
 
-    def parse_query_value(self, value) -> list[int] | None:  # ty: ignore[invalid-method-override]
+    def parse_query_value(self, value) -> list[int] | None:  # ty: ignore[lost-keyword-for-regular-parameter]
         values = []
         for v in self.values_list(value):
             try:

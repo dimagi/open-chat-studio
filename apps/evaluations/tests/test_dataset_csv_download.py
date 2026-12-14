@@ -1,11 +1,15 @@
 import csv
 import io
 import json
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from django.urls import reverse
+from django.utils.http import content_disposition_header  # ty: ignore[missing-module-member]
 
 from apps.evaluations.models import EvaluationDataset, EvaluationMessage, EvaluationMessageContent
+from apps.evaluations.views import dataset_views
 from apps.utils.factories.evaluations import EvaluationMessageFactory
 
 
@@ -273,3 +277,41 @@ def test_download_dataset_csv_neutralizes_spreadsheet_formulas(client, team_with
     assert row["context.offset"] == "'-5"
     assert row["participant_data.handle"] == "'@someone"
     assert row["session_state.note"] == "'+1"
+
+
+@pytest.mark.parametrize(
+    "dataset_name",
+    [
+        pytest.param('my "quoted"; dataset', id="quotes-and-semicolon"),
+        pytest.param("line1\r\nline2", id="crlf"),
+        pytest.param("données_éval", id="non-ascii"),
+    ],
+)
+@pytest.mark.parametrize(
+    "has_messages",
+    [pytest.param(False, id="empty"), pytest.param(True, id="non-empty")],
+)
+def test_download_dataset_csv_escapes_content_disposition(monkeypatch, dataset_name, has_messages):
+    messages = (
+        [
+            SimpleNamespace(
+                id=1,
+                input={"content": "hi"},
+                output={"content": "hello"},
+                context={},
+                participant_data={},
+                session_state={},
+                full_history="",
+            )
+        ]
+        if has_messages
+        else []
+    )
+    dataset = SimpleNamespace(name=dataset_name, messages=MagicMock())
+    dataset.messages.order_by.return_value.all.return_value = messages
+    monkeypatch.setattr(dataset_views, "get_object_or_404", lambda *args, **kwargs: dataset)
+
+    request = SimpleNamespace(team=SimpleNamespace())
+    response = dataset_views.download_dataset_csv.__wrapped__(request, team_slug="team", pk=1)
+
+    assert response["Content-Disposition"] == content_disposition_header(True, f"{dataset_name}_dataset.csv")

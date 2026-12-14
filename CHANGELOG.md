@@ -54,6 +54,12 @@ version section when a release is cut.
   a build fails, drop every index it got to, valid or not, before rerunning it:
   `DROP INDEX CONCURRENTLY IF EXISTS` on `participant_identifier_upper_trgm_idx`,
   `participant_name_upper_trgm_idx` and `participant_remote_id_idx`.
+- `analysis.0015` drops the Session Analysis tables (`analysis_transcriptanalysis`,
+  `analysis_transcriptanalysis_sessions` and `analysis_analysisquery`) and their content types and
+  permissions. Every stored transcript analysis is deleted; reversing the migration recreates
+  the tables empty. While the previous release is still serving, deleting a session, chatbot,
+  LLM provider or team fails, because its delete cascade still reaches the dropped tables. Stop the
+  previous release before migrating if that window matters.
 
 ### Deprecations and removals
 - The legacy web chat (public `/start/` links, invitations, the server-rendered chat page and the
@@ -71,12 +77,27 @@ version section when a release is cut.
 - Message `metadata` in the sessions API no longer has `cited_files` or `generated_files` keys.
   The file ids they held are under `ocs_attachment_file_ids`. The message's `attachments` field
   still lists every attached file. (#1901)
+- The Session Analysis feature (transcript analyses, behind `flag_session-analysis`) is removed,
+  along with its `/analysis/` pages and the `transcript_analyses` and `analysis_queries` resources
+  of the team export API (`/api/export/`). The orphaned `flag_session-analysis` row can be deleted
+  in `/admin/flags/`.
 
 ### Configuration
 <!-- Every new, renamed, retyped or removed setting that can be configured through
      the process environment, whether or not it is required and whatever its
      default. Also a changed default that alters behavior. State the default and
      whether it is required. -->
+- `OUTBOUND_USER_AGENT` (optional, default unset) replaces the User-Agent sent on
+  every request made with an auth provider: custom actions, the HTTP pipeline
+  node, MCP servers, document sources and OAuth token requests. Left unset, those
+  requests send `OpenChatStudio (+<site URL>)`, built from the Site record, where
+  they previously sent httpx's `python-httpx/<version>`. A custom action whose
+  OpenAPI spec declares a `User-Agent` header parameter sends that value instead.
+- `TEAM_DELETION_GRACE_PERIOD_DAYS` (optional, default `30`): how long a team stays disabled
+  after an admin deletes it before its data is permanently removed. Deleting a team no longer
+  removes its data straight away: the team is disabled at once, and a new daily Celery beat task,
+  `teams.tasks.delete_teams_past_grace_period` (03:15), deletes teams whose grace period has passed.
+  Celery beat must be running for deletions to complete.
 
 ### Deployment
 <!-- Changes to the shape of a deployment: process types, Celery queues,

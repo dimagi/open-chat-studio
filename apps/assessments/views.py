@@ -2,12 +2,14 @@ import csv
 from dataclasses import dataclass
 from typing import Any
 
+from django.contrib.auth.decorators import permission_required
+from django.contrib.auth.mixins import PermissionRequiredMixin
 from django.contrib.contenttypes.models import ContentType
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils.http import content_disposition_header  # ty: ignore[missing-module-member]
 from django.utils.translation import gettext as _
 from django.views.generic import TemplateView
-from waffle import flag_is_active
 
 from apps.assessments.models import Score
 from apps.evaluations.breadcrumbs import evaluations_crumbs
@@ -220,19 +222,14 @@ def _build_concordance_rows(
     }
 
 
-class ConcordanceView(LoginAndTeamRequiredMixin, TemplateView):
+CONCORDANCE_PERMISSIONS = ("evaluations.view_evaluationconfig", "human_annotations.view_annotationqueue")
+
+
+class ConcordanceView(LoginAndTeamRequiredMixin, PermissionRequiredMixin, TemplateView):
     template_name = "assessments/concordance.html"
+    permission_required = CONCORDANCE_PERMISSIONS
 
-    def dispatch(self, request: HttpRequest, *args, **kwargs) -> HttpResponse:
-        if not (
-            flag_is_active(request, "flag_assessments_concordance")
-            and flag_is_active(request, "flag_evaluations")
-            and flag_is_active(request, "flag_human_annotations")
-        ):
-            raise Http404("Concordance is not enabled for this team.")
-        return super().dispatch(request, *args, **kwargs)
-
-    def get_context_data(self, team_slug: str, **kwargs) -> dict[str, Any]:  # ty: ignore[invalid-method-override]
+    def get_context_data(self, team_slug: str, **kwargs) -> dict[str, Any]:  # ty: ignore[incompatible-method-override]
         team = self.request.team
 
         eval_id = self.request.GET.get("eval")
@@ -305,20 +302,14 @@ class ConcordanceView(LoginAndTeamRequiredMixin, TemplateView):
 
 
 @login_and_team_required
+@permission_required(CONCORDANCE_PERMISSIONS, raise_exception=True)
 def export_concordance_csv(request: HttpRequest, team_slug: str) -> HttpResponse:
     """Export concordance results as CSV.
 
     Accepts the same ``eval``, ``queue``, ``field``, and ``show`` query
-    parameters as ``ConcordanceView``.  Returns a 404 when the feature flags
-    are inactive or required parameters are missing.
+    parameters as ``ConcordanceView``.  Returns a 404 when required parameters
+    are missing.
     """
-    if not (
-        flag_is_active(request, "flag_assessments_concordance")
-        and flag_is_active(request, "flag_evaluations")
-        and flag_is_active(request, "flag_human_annotations")
-    ):
-        raise Http404("Concordance is not enabled for this team.")
-
     team = request.team
     eval_id = request.GET.get("eval")
     queue_id = request.GET.get("queue")
@@ -352,7 +343,7 @@ def export_concordance_csv(request: HttpRequest, team_slug: str) -> HttpResponse
 
     filename = f"concordance_{eval_config.name}_{queue.name}_{field_name}.csv".replace(" ", "_")
     response = HttpResponse(content_type="text/csv")
-    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    response["Content-Disposition"] = content_disposition_header(True, filename)
 
     writer = csv.writer(response)
     writer.writerow(

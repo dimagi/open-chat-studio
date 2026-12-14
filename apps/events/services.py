@@ -65,6 +65,10 @@ class TriggerForms:
     @transaction.atomic()
     def save(self):
         """Save the action and the trigger. Call only after ``is_valid`` returns True."""
+        existing = self.trigger_form.instance
+        if existing.pk:
+            # Publishing a chatbot locks each trigger and then its action; an edit takes them in the same order.
+            type(existing)._base_manager.select_for_update().filter(pk=existing.pk).first()
         action = self.action_form.save(commit=False, experiment_id=self.experiment_id)
         action.params = self.params_form.cleaned_data
         action.save()

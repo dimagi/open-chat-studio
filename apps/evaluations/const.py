@@ -15,6 +15,9 @@ FAILED_FILTER_PARAM = "failed"
 # Caps the characters of each generation record field substituted into an evaluator prompt.
 GENERATION_PROMPT_VARIABLE_MAX_LENGTH = 10_000
 
+# Context key every dataset message gets from its creation time; exports and the results table leave it out.
+GENERATED_CONTEXT_KEY = "current_datetime"
+
 EVALUATION_RUN_FIXED_HEADERS = [
     "id",
     "session",

@@ -13,7 +13,7 @@ from apps.cost_tracking.models import Confidence, ServiceKind
 from apps.pipelines.models import PipelineChatMessages
 from apps.pipelines.nodes.base import PipelineState
 from apps.pipelines.nodes.context import NodeContext
-from apps.pipelines.nodes.decision_calls import HISTORY_LIMIT
+from apps.pipelines.nodes.decision_calls import HISTORY_LIMIT, INPUT_CHARACTER_LIMIT
 from apps.pipelines.nodes.nodes import (
     ExtractParticipantData,
     ExtractStructuredData,
@@ -154,22 +154,33 @@ class TestRequest:
         instructions = _sent(httpx_mock)["questions"]["route"]["instructions"]
         assert instructions == "Pick for pro.\nThe default routing destination is: BILLING"
 
-    def test_state_carries_the_conversation(self, httpx_mock, jev_ids, session):
+    def test_state_carries_only_the_conversation(self, httpx_mock, jev_ids, session):
+        """Participant data and session state reach Jev only through the prompt, as they reach an LLM."""
         httpx_mock.add_response(url=URL, json=_answer())
         router = _router(jev_ids, session)
         router.save_history("Hi there", "SUPPORT")
 
-        _route(router, session, participant_data={"name": "Ada", "score": float("nan")})
+        _route(router, session, participant_data={"name": "Ada"})
 
-        state = _sent(httpx_mock)["state"]
-        assert state["input"] == "I was charged twice"
-        assert state["history"] == [
-            {"role": "human", "content": "Hi there"},
-            {"role": "ai", "content": "SUPPORT"},
-        ]
-        assert state["participant_data"] == {"name": "Ada", "score": None}
-        assert state["session_state"] == {"plan": "pro"}
-        assert state["temp_state"] == {"user_input": "I was charged twice"}
+        assert _sent(httpx_mock)["state"] == {
+            "input": "I was charged twice",
+            "history": [
+                {"role": "human", "content": "Hi there"},
+                {"role": "ai", "content": "SUPPORT"},
+            ],
+        }
+
+    def test_a_long_input_is_cut_to_the_input_limit(self, httpx_mock, jev_ids, session):
+        httpx_mock.add_response(url=URL, json=_answer())
+        router = _router(jev_ids, session)
+        state = PipelineState(
+            messages=["x" * (INPUT_CHARACTER_LIMIT + 1)], last_node_input="x" * (INPUT_CHARACTER_LIMIT + 1)
+        )
+
+        router._config = {}
+        router._process_conditional(NodeContext(state))
+
+        assert _sent(httpx_mock)["state"]["input"] == "x" * INPUT_CHARACTER_LIMIT
 
     def test_history_is_bounded_to_the_most_recent_messages(self, httpx_mock, jev_ids, session):
         httpx_mock.add_response(url=URL, json=_answer())
@@ -356,6 +367,24 @@ class TestUsage:
 def test_a_text_generating_node_rejects_a_jev_provider(jev_ids, node_class, params):
     with pytest.raises(PydanticValidationError, match="only the LLM Router and Decision nodes can use it"):
         node_class(node_id="node", django_node=None, name="node", **jev_ids, **params)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda ids: LLMResponse(node_id="node", django_node=None, name="node", **ids), id="llm-response"),
+        pytest.param(lambda ids: _router(ids, None), id="router"),
+    ],
+)
+def test_a_jev_provider_with_a_chat_model_is_refused(jev_ids, build):
+    """The API can pair any provider with any model; Jev cannot run a chat model."""
+    chat_model = LlmProviderModelFactory.create(type="openai", name="gpt-4o")
+    ids = {**jev_ids, "llm_provider_model_id": chat_model.id}
+
+    with pytest.raises(PydanticValidationError, match="only answers decision questions") as excinfo:
+        build(ids)
+
+    assert excinfo.value.errors()[0]["ctx"]["field"] == "llm_provider_id"
 
 
 def test_the_router_accepts_a_jev_provider(jev_ids, session):

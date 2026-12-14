@@ -23,6 +23,8 @@ def _parse_deleted_models():
 class Command(IdempotentCommand):
     help = "Remove deprecated LLM models and notify affected teams"
     migration_name = "remove_deprecated_models"
+    # The sync marks models deprecated and seeds replacement models.
+    deferred_run_after = ("sync_llm_models",)
     disable_audit = True
 
     def perform_migration(self, dry_run=False):

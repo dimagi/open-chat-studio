@@ -12,6 +12,7 @@ from django.utils import timezone
 
 from apps.channels.models import ChannelPlatform
 from apps.chat.const import STATUSES_FOR_COMPLETE_CHATS
+from apps.chat.exceptions import ProviderConfigurationError
 from apps.chat.models import ChatMessage, ChatMessageType
 from apps.chatbots.version_resolver import resolve_published_or_working
 from apps.events import actions
@@ -149,15 +150,6 @@ class StaticTrigger(BaseModel, VersionsMixin):
         self.action.delete(*args, **kwargs)
         return result
 
-    @transaction.atomic()
-    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[invalid-method-override]
-        """Create a duplicate and assign the `new_experiment` to it. Also duplicate all EventActions"""
-        new_instance = super().create_new_version(save=False, is_copy=is_copy)
-        new_instance.experiment = new_experiment
-        new_instance.action = new_instance.action.create_new_version(is_copy=is_copy)
-        new_instance.save()
-        return new_instance
-
     def _get_version_details(self):
         action_param_versions = []
         static_trigger_type = StaticTriggerType(self.type).label.lower()
@@ -222,21 +214,6 @@ class TimeoutTrigger(BaseModel, VersionsMixin):
                 if changed:
                     self.config_changed_at = timezone.now()
         super().save(*args, **kwargs)
-
-    @transaction.atomic()
-    def create_new_version(self, new_experiment: Experiment, is_copy: bool = False):  # ty: ignore[invalid-method-override]
-        """Create a duplicate and assign the `new_experiment` to it. Also duplicate all EventActions"""
-        config_changed_at = self.config_changed_at
-        new_instance = super().create_new_version(save=False, is_copy=is_copy)
-        new_instance.experiment = new_experiment
-        new_instance.action = new_instance.action.create_new_version(is_copy=is_copy)
-        new_instance.save()
-        # Preserve the original config_changed_at after save (auto_now_add only applies on insert
-        # but we need to ensure the working version's timestamp is carried over)
-        if config_changed_at != new_instance.config_changed_at:
-            TimeoutTrigger.objects.filter(pk=new_instance.pk).update(config_changed_at=config_changed_at)
-            new_instance.config_changed_at = config_changed_at
-        return new_instance
 
     @property
     def trigger_type(self):
@@ -510,13 +487,17 @@ class ScheduledMessage(BaseTeamModel):
             attempt.save()
 
         except Exception as e:
-            logger.exception(f"An error occurred while trying to send scheduled message {self.id}. Error: {e}")
+            is_configuration_error = isinstance(e, ProviderConfigurationError)
+            if is_configuration_error:
+                logger.warning("Could not send scheduled message %s. Error: %s", self.id, e)
+            else:
+                logger.exception(f"An error occurred while trying to send scheduled message {self.id}. Error: {e}")
             trace_metadata = getattr(e, "trace_metadata", {})
             attempt.attempt_result = EventLogStatusChoices.FAILURE
             attempt.log_message = str(e)
             attempt.trace_info = trace_metadata
             attempt.save()
-            if attempt_number < 3:
+            if attempt_number < 3 and not is_configuration_error:
                 backoff_seconds = 2 ** (attempt_number - 1)
                 retry_scheduled_message.apply_async(args=[self.id, attempt_number + 1], countdown=backoff_seconds)
 
