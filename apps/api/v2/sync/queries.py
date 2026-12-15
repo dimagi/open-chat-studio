@@ -11,8 +11,8 @@ def message_page(
 ) -> QuerySet:
     """The first ``size`` messages after ``after`` in ``(updated_at, id)`` order across the chats of ``sessions``.
 
-    The page is built chat by chat, taking at most ``size`` rows from each, so the cost depends on the team's
-    chats and not on the size of the message table.
+    The page is built chat by chat. ``chatmessage_chat_updated_idx`` lets each chat seek to the cursor and read at
+    most ``size`` rows, so the cost depends on the team's chats and not on how many messages they hold.
     """
     chats_sql, chats_params = sessions.order_by().values("chat_id").query.sql_with_params()
     after_sql, after_params = "", []
