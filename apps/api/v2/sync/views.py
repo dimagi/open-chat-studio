@@ -15,7 +15,7 @@ from apps.annotations.prefetch import attach_chat_tagged_items
 from apps.api.keyset import decode_cursor, encode_cursor, keyset_page
 from apps.api.permissions import BASE_PERMISSION_CLASSES
 from apps.api.v2.sync.permissions import CanViewMessages, CanViewSessions
-from apps.api.v2.sync.queries import message_page_ids
+from apps.api.v2.sync.queries import message_page
 from apps.api.v2.sync.serializers import (
     MessagePageSerializer,
     MessageQuerySerializer,
@@ -136,9 +136,9 @@ class MessageListView(SyncView):
     def rows_after(self, queryset, cursor, scope, settled_before, limit) -> tuple[list, bool]:
         """``queryset`` holds the sessions whose messages are paged."""
         after = decode_cursor(cursor, scope) if cursor else None
-        ids, has_more = message_page_ids(queryset, after, settled_before, limit)
-        messages = ChatMessage.objects.filter(id__in=ids).select_related("chat__experiment_session")
-        return sorted(messages.prefetch_related("tags"), key=lambda m: (m.updated_at, m.id)), has_more
+        messages = message_page(queryset, after, settled_before, limit + 1)
+        rows = list(messages.select_related("chat__experiment_session").prefetch_related("tags"))
+        return rows[:limit], len(rows) > limit
 
     def prepare(self, rows: list) -> list:
         ChatMessage.prefetch_attached_files(rows)
