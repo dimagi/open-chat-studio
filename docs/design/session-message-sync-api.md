@@ -32,8 +32,9 @@ resurfaces.
   filter are what this API needs. The endpoints themselves are not reused: they return raw model
   rows for a migration tool, sit behind team-admin rather than an OAuth scope, and return no cursor
   on the last page.
-- **Indexes**: `expsession_updated_at_id_idx` and `chatmessage_updated_at_id_idx` already cover
-  `(updated_at, id)` ordering on both tables. No migration.
+- **Indexes**: `expsession_updated_at_id_idx` covers the session feed's `(updated_at, id)` ordering.
+  The message feed pages each chat separately, so it adds `chatmessage_chat_updated_idx` on
+  `(chat_id, updated_at, id)`, built concurrently so message writes are not blocked.
 - **Scope**: `sessions:read` is declared in `OAUTH_CLIENT_CREDENTIALS_SCOPES` and unused.
 - **Permission shape**: `apps/api/v2/usage/permissions.py::CanViewUsage` grants client-credentials
   tokens through the OAuth scope and checks a Django permission for everything else. The same shape
