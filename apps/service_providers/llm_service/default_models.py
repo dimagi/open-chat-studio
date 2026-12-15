@@ -164,7 +164,7 @@ DEFAULT_LLM_PROVIDER_MODELS = {
     ],
     "google": [
         Model("gemini-4-carbon", 1048576),
-        Model("gemini-4-argon", 1048576),
+        Model("gemini-4-argon", 1048576, deprecated=True, replacement="gemini-4-carbon"),
         Model("gemini-4-hydrogen", 1048576),
         Model("gemini-4-neon", 1048576),
         Model("gemini-3.8-flash", 1048576, is_default=True, is_translation_default=True),
