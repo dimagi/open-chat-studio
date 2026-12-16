@@ -31,7 +31,7 @@ def decode_cursor(cursor: str, scope: str | None = None) -> tuple[datetime, int]
         row_id = int(keyset["id"])
     except (ValueError, TypeError, KeyError) as e:
         raise ValidationError("Invalid pagination cursor.") from e
-    if updated_at is None:
+    if updated_at is None or updated_at.tzinfo is None:
         raise ValidationError("Invalid pagination cursor.")
     if scope is not None and keyset.get("scope") != scope:
         raise ValidationError("This cursor was issued for different filters. Start again without a cursor.")
