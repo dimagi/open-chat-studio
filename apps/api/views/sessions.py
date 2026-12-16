@@ -57,7 +57,7 @@ tags_response_serializer = inline_serializer(
     list=extend_schema(
         operation_id="session_list",
         summary="List Chatbot Sessions",
-        tags=["Experiment Sessions"],
+        tags=["Sessions"],
         parameters=[
             OpenApiParameter(
                 name="tags",
@@ -93,7 +93,7 @@ tags_response_serializer = inline_serializer(
     retrieve=extend_schema(
         operation_id="session_retrieve",
         summary="Retrieve Chatbot Session",
-        tags=["Experiment Sessions"],
+        tags=["Sessions"],
         responses=ExperimentSessionSerializer(include_messages=True),
         parameters=[
             OpenApiParameter(
@@ -113,14 +113,14 @@ tags_response_serializer = inline_serializer(
     create=extend_schema(
         operation_id="session_create",
         summary="Create Chatbot Session",
-        tags=["Experiment Sessions"],
+        tags=["Sessions"],
         request=ExperimentSessionCreateSerializer,
         responses={201: ExperimentSessionSerializer, 403: FORBIDDEN_OR_PARTICIPANT_BLOCKED_RESPONSE},
     ),
     end_experiment_session=extend_schema(
         operation_id="session_end",
         summary="End Chatbot Session",
-        tags=["Experiment Sessions"],
+        tags=["Sessions"],
         parameters=[
             OpenApiParameter(
                 name="id",
@@ -135,7 +135,7 @@ tags_response_serializer = inline_serializer(
     update_state=extend_schema(
         operation_id="session_update_state",
         summary="Update Chatbot Session State",
-        tags=["Experiment Sessions"],
+        tags=["Sessions"],
         parameters=[
             OpenApiParameter(
                 name="id",
@@ -172,7 +172,7 @@ class ExperimentSessionViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         session = super().get_object()
         if self.action == "retrieve":
             chat = session.chat
-            ChatMessage.prefetch_attached_files(chat=chat, messages=chat._prefetched_messages)
+            ChatMessage.prefetch_attached_files(chat._prefetched_messages)
         return session
 
     def get_queryset(self):
@@ -272,7 +272,7 @@ class ExperimentSessionViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         methods=["POST"],
         operation_id="session_add_tags",
         summary="Add Tags to Session",
-        tags=["Experiment Sessions"],
+        tags=["Sessions"],
         parameters=[
             OpenApiParameter(
                 name="id",
@@ -289,7 +289,7 @@ class ExperimentSessionViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         methods=["DELETE"],
         operation_id="session_remove_tags",
         summary="Remove Tags from Session",
-        tags=["Experiment Sessions"],
+        tags=["Sessions"],
         parameters=[
             OpenApiParameter(
                 name="id",

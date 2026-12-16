@@ -32,8 +32,9 @@ resurfaces.
   filter are what this API needs. The endpoints themselves are not reused: they return raw model
   rows for a migration tool, sit behind team-admin rather than an OAuth scope, and return no cursor
   on the last page.
-- **Indexes**: `expsession_updated_at_id_idx` and `chatmessage_updated_at_id_idx` already cover
-  `(updated_at, id)` ordering on both tables. No migration.
+- **Indexes**: `expsession_updated_at_id_idx` covers the session feed's `(updated_at, id)` ordering.
+  The message feed pages each chat separately, so it adds `chatmessage_chat_updated_idx` on
+  `(chat_id, updated_at, id)`, built concurrently so message writes are not blocked.
 - **Scope**: `sessions:read` is declared in `OAUTH_CLIENT_CREDENTIALS_SCOPES` and unused.
 - **Permission shape**: `apps/api/v2/usage/permissions.py::CanViewUsage` grants client-credentials
   tokens through the OAuth scope and checks a Django permission for everything else. The same shape
@@ -49,7 +50,7 @@ resurfaces.
 | D3: settle window on the newest rows | protects against late commits |
 | D4: writes to returned fields move `updated_at` | partial saves and tags |
 | D5: one scope, `sessions:read`; message reads also need message permission | already declared |
-| D6: filters applied directly in `get_queryset()` | not through `ExperimentSessionFilter` |
+| D6: filters applied directly in each view's `get()` | not through `ExperimentSessionFilter` |
 | D7: `/messages/` takes `participant` | one participant's messages without listing their sessions |
 | D8: sessions and participants keep their existing IDs | extends [ADR-0026](../adr/0026-identify-resources-by-primary-key.md) |
 | D9: `metadata` on messages | matches v1 |
@@ -80,7 +81,7 @@ loses or repeats rows at the boundary.
 
 ### D3: Settle window on the newest rows
 
-**Decision.** Exclude rows whose `updated_at` is newer than `now() - SYNC_SETTLE_SECONDS` (60).
+**Decision.** Exclude rows whose `updated_at` is newer than `now() - SYNC_SETTLE_WINDOW` (60 seconds).
 
 **Context.** `updated_at` is stamped when Django saves the row, not when its transaction commits. A
 transaction that stamps at 12:00:00.100 and commits at 12:00:00.900 is invisible to a pull at
@@ -137,7 +138,7 @@ but message content has its own view permission in the web app.
 sub-resources by scope, and nothing lets a client read messages without being trusted with their
 sessions.
 
-### D6: Filters in `get_queryset()`
+### D6: Filters in each view's `get()`
 
 **Decision.** `chatbot`, `participant`, `platform` and `tags` are plain queryset filters in each view.
 The platform filter and field are named `platform`, as in the v1 sessions API and the v2 usage API,
@@ -161,8 +162,8 @@ covers the case with one parameter.
 
 ### D8: Sessions and participants keep their existing IDs
 
-**Decision.** `session.id` is `external_id`; `chatbot_id` is `experiment.public_id`; `participant_id`
-is `participant.public_id`; `message.id` is the primary key.
+**Decision.** `session.id` is `external_id`; `chatbot_id` is the `public_id` of the experiment's
+working version; `participant_id` is `participant.public_id`; `message.id` is the primary key.
 
 **Context.** [ADR-0026](../adr/0026-identify-resources-by-primary-key.md) identifies v2 resources by
 primary key and keeps only the chatbot's `public_id`. Sessions and participants also already carry
@@ -236,7 +237,7 @@ GET /api/v2/messages/
 | Field | Source |
 |---|---|
 | `id` | `external_id` |
-| `chatbot_id` | `experiment.public_id` |
+| `chatbot_id` | `experiment.get_working_version.public_id` |
 | `participant_id` | `participant.public_id` |
 | `platform` | direct |
 | `status`, `state`, `tags` | direct |
