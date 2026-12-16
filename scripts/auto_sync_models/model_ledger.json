@@ -942,6 +942,11 @@
     "verdict": "rejected",
     "reason": "Retired experimental LearnLM build."
   },
+  "google/lyria-4": {
+    "first_seen": "2026-12-16",
+    "verdict": "rejected",
+    "reason": "Lyria music-generation model, not a chat model."
+  },
   "google_vertex_ai/deep-research-preview-04-2026": {
     "first_seen": "2026-11-14",
     "verdict": "rejected",
@@ -1673,6 +1678,19 @@
       "reasoning": true
     }
   },
+  "openai/gpt-6-luna-healthcare": {
+    "first_seen": "2026-12-16",
+    "verdict": "rejected",
+    "reason": "Healthcare-domain variant absent from OpenAI's model catalogue, which lists only gpt-6-luna.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "none",
+        "max",
+        "xhigh"
+      ]
+    }
+  },
   "openai/gpt-6-rosalind": {
     "first_seen": "2026-11-06",
     "verdict": "rejected",
@@ -1692,6 +1710,19 @@
     "params": {
       "reasoning": true,
       "effort_levels": [
+        "max",
+        "xhigh"
+      ]
+    }
+  },
+  "openai/gpt-6.1-terra-healthcare": {
+    "first_seen": "2026-12-16",
+    "verdict": "rejected",
+    "reason": "Healthcare-domain variant absent from OpenAI's model catalogue, which lists only gpt-6.1-terra.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "none",
         "max",
         "xhigh"
       ]
@@ -1725,6 +1756,18 @@
     "first_seen": "2026-11-28",
     "verdict": "rejected",
     "reason": "Healthcare-domain variant absent from OpenAI's model catalogue, which lists only gpt-6.2-astra and gpt-6.2-sol.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "max",
+        "xhigh"
+      ]
+    }
+  },
+  "openai/gpt-6.3-astra-healthcare": {
+    "first_seen": "2026-12-16",
+    "verdict": "rejected",
+    "reason": "Healthcare-domain variant absent from OpenAI's model catalogue, which lists only gpt-6.3-astra.",
     "params": {
       "reasoning": true,
       "effort_levels": [
