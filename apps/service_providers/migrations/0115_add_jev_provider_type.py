@@ -9,7 +9,7 @@ from apps.data_migrations.utils.migrations import DeferDataMigration
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('service_providers', '0112_auto_model_sync_20261212'),
+        ('service_providers', '0114_auto_model_sync_20261216'),
         ('cost_tracking', '0008_rate_update_20260904'),
         ('data_migrations', '0002_deferreddatamigration'),
     ]
