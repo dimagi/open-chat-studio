@@ -105,10 +105,6 @@ class OpenAPIOperationExecutor:
         with http_client as client:
             try:
                 return self.auth_service.call_with_retries(self._make_request, client, url, method, **kwargs)
-            except httpx.HTTPStatusError as e:
-                if e.response and e.response.status_code == 400:
-                    raise ToolException(f"Bad request: {e.response.text}") from None
-                raise ToolException(f"Error making request: {e!s}") from None
             except httpx.HTTPError as e:
                 raise ToolException(f"Error making request: {e!s}") from None
 
@@ -143,9 +139,15 @@ class OpenAPIOperationExecutor:
         try:
             attempt.response = http_client.send(request, follow_redirects=False, stream=True)
             try:
-                return self._read_response(attempt.response)
+                content, artifact = self._read_response(attempt.response)
             finally:
                 attempt.response.close()
+            return attempt.scrub(content), artifact
+        except httpx.HTTPStatusError as e:
+            attempt.error = e
+            if e.response and e.response.status_code == 400:
+                raise ToolException(f"Bad request: {attempt.scrub(e.response.text)}") from None
+            raise
         except Exception as e:
             attempt.error = e
             raise
