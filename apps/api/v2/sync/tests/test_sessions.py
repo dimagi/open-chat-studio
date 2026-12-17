@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.api.v2.sync.tests.utils import result_ids
+from apps.api.v2.sync.tests.utils import machine_token_client, make_session, result_ids
 from apps.channels.models import ChannelPlatform
 from apps.experiments.models import ExperimentSession
 from apps.teams.backends import add_user_to_team
@@ -27,8 +27,7 @@ BASE = timezone.now() - timedelta(days=1)
 
 def _session(team, minutes=0, **kwargs):
     """A session last updated ``minutes`` after BASE, well outside the settle window."""
-    kwargs.setdefault("experiment", ExperimentFactory.create(team=team))
-    session = ExperimentSessionFactory.create(team=team, **kwargs)
+    session = make_session(team, **kwargs)
     ExperimentSession.objects.filter(pk=session.pk).update(updated_at=BASE + timedelta(minutes=minutes))
     return session
 
@@ -199,14 +198,7 @@ def test_oauth_needs_the_sessions_read_scope(team, scope, status):
 def test_machine_token_reads_only_the_chatbots_it_reaches(team, all_data):
     listed = _session(team)
     unlisted = _session(team)
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[listed.experiment],
-        all_data=all_data,
-    )
+    client = machine_token_client(team, [listed.experiment], all_data=all_data)
 
     expected = {str(listed.external_id), str(unlisted.external_id)} if all_data else {str(listed.external_id)}
     assert set(result_ids(client.get(URL))) == expected
@@ -217,13 +209,7 @@ def test_machine_token_reads_only_the_chatbots_it_reaches(team, all_data):
 def test_machine_token_reads_sessions_on_a_version_of_an_allowed_chatbot(team, allowed):
     chatbot = ExperimentFactory.create(team=team)
     session = _session(team, experiment=chatbot.create_new_version(make_default=True))
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[chatbot if allowed else ExperimentFactory.create(team=team)],
-    )
+    client = machine_token_client(team, [chatbot if allowed else ExperimentFactory.create(team=team)])
 
     assert result_ids(client.get(URL)) == ([str(session.external_id)] if allowed else [])
 
@@ -234,13 +220,7 @@ def test_machine_token_keeps_reading_an_allowed_chatbot_after_it_is_archived(tea
     version = chatbot.create_new_version(make_default=True)
     first = _session(team, minutes=1, experiment=chatbot)
     second = _session(team, minutes=2, experiment=version)
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[chatbot],
-    )
+    client = machine_token_client(team, [chatbot])
     cursor = client.get(URL, {"limit": 1}).json()["cursor"]
 
     chatbot.archive()
@@ -316,13 +296,7 @@ def test_a_cursor_reused_with_other_filters_is_refused(team, client):
 def test_a_cursor_is_refused_after_the_token_s_chatbots_change(team):
     first = _session(team)
     second = _session(team)
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[first.experiment],
-    )
+    client = machine_token_client(team, [first.experiment])
     cursor = client.get(URL).json()["cursor"]
     client.application.allowed_chatbots.add(second.experiment)
 

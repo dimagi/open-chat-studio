@@ -6,6 +6,7 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from apps.api.v2.sync.tests.utils import machine_token_client, make_session
 from apps.chat.models import ChatMessage, ChatMessageType
 from apps.teams.backends import add_user_to_team
 from apps.utils.factories.annotations import TagFactory
@@ -20,17 +21,13 @@ def _url(session):
     return reverse("api:v2:session-detail", kwargs={"id": str(session.external_id)})
 
 
-def _session(team):
-    return ExperimentSessionFactory.create(team=team, experiment=ExperimentFactory.create(team=team))
-
-
 def _message(session, content, message_type=ChatMessageType.HUMAN):
     return ChatMessage.objects.create(chat=session.chat, content=content, message_type=message_type)
 
 
 @pytest.mark.django_db()
 def test_returns_the_session_with_its_messages_in_order(team, client):
-    session = _session(team)
+    session = make_session(team)
     first = _message(session, "hi")
     second = _message(session, "hello", ChatMessageType.AI)
     session.chat.add_tag(TagFactory.create(team=team, name="billing"), team=team)
@@ -46,7 +43,7 @@ def test_returns_the_session_with_its_messages_in_order(team, client):
 
 @pytest.mark.django_db()
 def test_another_team_s_session_is_not_found(client):
-    assert client.get(_url(_session(TeamWithUsersFactory.create()))).status_code == 404
+    assert client.get(_url(make_session(TeamWithUsersFactory.create()))).status_code == 404
 
 
 @pytest.mark.django_db()
@@ -55,14 +52,8 @@ def test_another_team_s_session_is_not_found(client):
     [pytest.param(True, 200, id="listed"), pytest.param(False, 404, id="unlisted")],
 )
 def test_machine_token_reads_only_the_chatbots_it_reaches(team, listed, status):
-    session = _session(team)
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[session.experiment] if listed else [],
-    )
+    session = make_session(team)
+    client = machine_token_client(team, [session.experiment] if listed else [])
 
     assert client.get(_url(session)).status_code == status
 
@@ -75,13 +66,7 @@ def test_machine_token_reads_only_the_chatbots_it_reaches(team, listed, status):
 def test_machine_token_reads_a_session_on_a_version_of_an_allowed_chatbot(team, allowed, status):
     chatbot = ExperimentFactory.create(team=team)
     session = ExperimentSessionFactory.create(team=team, experiment=chatbot.create_new_version(make_default=True))
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[chatbot if allowed else ExperimentFactory.create(team=team)],
-    )
+    client = machine_token_client(team, [chatbot if allowed else ExperimentFactory.create(team=team)])
 
     assert client.get(_url(session)).status_code == status
 
@@ -90,13 +75,7 @@ def test_machine_token_reads_a_session_on_a_version_of_an_allowed_chatbot(team, 
 def test_machine_token_reads_a_session_on_an_allowed_chatbot_after_it_is_archived(team):
     chatbot = ExperimentFactory.create(team=team)
     session = ExperimentSessionFactory.create(team=team, experiment=chatbot.create_new_version(make_default=True))
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[chatbot],
-    )
+    client = machine_token_client(team, [chatbot])
 
     chatbot.archive()
 
@@ -125,7 +104,7 @@ def test_queries_do_not_grow_with_the_messages(team, client):
     tag = TagFactory.create(team=team)
 
     def queries_for(count):
-        session = _session(team)
+        session = make_session(team)
         for i in range(count):
             file = FileFactory.create(team=team)
             session.chat.attach_files("ocs_attachments", [file])
@@ -145,7 +124,7 @@ def test_queries_do_not_grow_with_the_messages(team, client):
 
 @pytest.mark.django_db()
 def test_the_embedded_messages_need_the_message_permission(team):
-    session = _session(team)
+    session = make_session(team)
     user = UserFactory.create()
     add_user_to_team(team, user)
     user.user_permissions.add(Permission.objects.get(codename="view_experimentsession"))

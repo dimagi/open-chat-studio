@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.api.v2.sync.tests.utils import result_ids
+from apps.api.v2.sync.tests.utils import machine_token_client, make_session, result_ids
 from apps.chat.models import ChatMessage, ChatMessageType
 from apps.teams.backends import add_user_to_team
 from apps.utils.factories.annotations import TagFactory
@@ -22,10 +22,6 @@ from apps.utils.tests.clients import ApiTestClient
 
 URL = reverse("api:v2:message-list")
 BASE = timezone.now() - timedelta(days=1)
-
-
-def _session(team):
-    return ExperimentSessionFactory.create(team=team, experiment=ExperimentFactory.create(team=team))
 
 
 def _message(session, minutes=0, **kwargs):
@@ -43,10 +39,10 @@ def test_unauthenticated_is_refused():
 
 @pytest.mark.django_db()
 def test_returns_the_team_s_messages_with_internal_metadata_removed(team, client):
-    session = _session(team)
+    session = make_session(team)
     later = _message(session, minutes=2, message_type=ChatMessageType.AI)
     earlier = _message(session, minutes=1, metadata={"compression_marker": "x", "openai_run_id": "run_1"})
-    _message(_session(TeamWithUsersFactory.create()))
+    _message(make_session(TeamWithUsersFactory.create()))
 
     response = client.get(URL)
 
@@ -68,7 +64,7 @@ def test_returns_the_team_s_messages_with_internal_metadata_removed(team, client
 
 @pytest.mark.django_db()
 def test_cursor_resumes_and_is_kept_once_caught_up(team, client):
-    session = _session(team)
+    session = make_session(team)
     messages = [_message(session, minutes=i) for i in range(3)]
 
     first = client.get(URL, {"limit": 2}).json()
@@ -81,7 +77,7 @@ def test_cursor_resumes_and_is_kept_once_caught_up(team, client):
 
 @pytest.mark.django_db()
 def test_paging_across_chats_returns_each_message_once_in_order(team, client):
-    sessions = [_session(team) for _ in range(3)]
+    sessions = [make_session(team) for _ in range(3)]
     for minutes in (0, 1, 1, 2):
         for session in sessions:
             _message(session, minutes=minutes)
@@ -104,7 +100,7 @@ def test_paging_across_chats_returns_each_message_once_in_order(team, client):
 
 @pytest.mark.django_db()
 def test_messages_inside_the_settle_window_are_held_back(team, client):
-    session = _session(team)
+    session = make_session(team)
     settled = _message(session)
     ChatMessage.objects.create(chat=session.chat, content="just now", message_type=ChatMessageType.HUMAN)
 
@@ -114,9 +110,9 @@ def test_messages_inside_the_settle_window_are_held_back(team, client):
 @pytest.mark.django_db()
 @pytest.mark.parametrize("param", ["chatbot", "session", "participant"])
 def test_filters(team, client, param):
-    wanted_session = _session(team)
+    wanted_session = make_session(team)
     wanted = _message(wanted_session)
-    _message(_session(team))
+    _message(make_session(team))
     value = {
         "chatbot": wanted_session.experiment.public_id,
         "session": wanted_session.external_id,
@@ -132,7 +128,7 @@ def test_chatbot_filter_includes_messages_on_its_versions(team, client):
     on_working = _message(ExperimentSessionFactory.create(team=team, experiment=chatbot))
     on_version_session = ExperimentSessionFactory.create(team=team, experiment=chatbot.create_new_version())
     on_version = _message(on_version_session, minutes=1)
-    _message(_session(team), minutes=2)
+    _message(make_session(team), minutes=2)
 
     assert result_ids(client.get(URL, {"chatbot": str(chatbot.public_id)})) == [on_working.id, on_version.id]
 
@@ -140,17 +136,10 @@ def test_chatbot_filter_includes_messages_on_its_versions(team, client):
 @pytest.mark.django_db()
 @pytest.mark.parametrize("all_data", [pytest.param(False, id="listed-chatbots"), pytest.param(True, id="all-data")])
 def test_machine_token_reads_only_the_chatbots_it_reaches(team, all_data):
-    listed_session = _session(team)
+    listed_session = make_session(team)
     listed = _message(listed_session)
-    unlisted = _message(_session(team))
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[listed_session.experiment],
-        all_data=all_data,
-    )
+    unlisted = _message(make_session(team))
+    client = machine_token_client(team, [listed_session.experiment], all_data=all_data)
 
     assert set(result_ids(client.get(URL))) == ({listed.id, unlisted.id} if all_data else {listed.id})
 
@@ -161,13 +150,7 @@ def test_machine_token_reads_messages_on_a_version_of_an_allowed_chatbot(team, a
     chatbot = ExperimentFactory.create(team=team)
     session = ExperimentSessionFactory.create(team=team, experiment=chatbot.create_new_version(make_default=True))
     message = _message(session)
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[chatbot if allowed else ExperimentFactory.create(team=team)],
-    )
+    client = machine_token_client(team, [chatbot if allowed else ExperimentFactory.create(team=team)])
 
     assert result_ids(client.get(URL)) == ([message.id] if allowed else [])
 
@@ -178,13 +161,7 @@ def test_machine_token_keeps_reading_an_allowed_chatbot_after_it_is_archived(tea
     first = _message(ExperimentSessionFactory.create(team=team, experiment=chatbot), minutes=1)
     version = chatbot.create_new_version(make_default=True)
     second = _message(ExperimentSessionFactory.create(team=team, experiment=version), minutes=2)
-    client = ApiTestClient(
-        team.members.first(),
-        team,
-        auth_method="oauth_client_credentials",
-        scopes=["sessions:read"],
-        allowed_chatbots=[chatbot],
-    )
+    client = machine_token_client(team, [chatbot])
     cursor = client.get(URL, {"limit": 1}).json()["cursor"]
 
     chatbot.archive()
@@ -199,7 +176,7 @@ def test_attachments_and_tags_load_in_the_same_queries_whatever_the_page_size(te
 
     def queries_for(count):
         for _ in range(count):
-            session = _session(team)
+            session = make_session(team)
             file = FileFactory.create(team=team)
             session.chat.attach_files("ocs_attachments", [file])
             message = _message(session, metadata={"ocs_attachment_file_ids": [file.id]})
@@ -216,7 +193,7 @@ def test_attachments_and_tags_load_in_the_same_queries_whatever_the_page_size(te
 
 @pytest.mark.django_db()
 def test_message_reads_need_the_message_permission(team):
-    _message(_session(team))
+    _message(make_session(team))
     user = UserFactory.create()
     add_user_to_team(team, user)
     user.user_permissions.add(Permission.objects.get(codename="view_experimentsession"))
@@ -232,10 +209,10 @@ def test_message_reads_need_the_message_permission(team):
     [pytest.param(True, 200, id="issuing-team"), pytest.param(False, 400, id="other-team")],
 )
 def test_a_cursor_is_bound_to_the_team_that_issued_it(team, client, same_team, status):
-    _message(_session(team), minutes=1)
+    _message(make_session(team), minutes=1)
     cursor = client.get(URL).json()["cursor"]
     other_team = TeamWithUsersFactory.create()
-    _message(_session(other_team))
+    _message(make_session(other_team))
     reader = client if same_team else ApiTestClient(other_team.members.first(), other_team)
 
     assert reader.get(URL, {"cursor": cursor}).status_code == status
