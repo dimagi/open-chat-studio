@@ -9,6 +9,7 @@ EXPERIMENT_FIELDS = [
     "conversational_consent_enabled",
     "team",
     "voice_response_behaviour",
+    "cloned_from",
 ]
 
 SOURCE_MATERIAL_FIELDS = ["owner", "topic", "description", "material", "team"]

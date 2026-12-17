@@ -1281,6 +1281,7 @@ class ExperimentVersionSpec(VersionSpec):
                 "is_archived",
                 "version_description",
                 "create_version_task_id",
+                "cloned_from",
             }
         )
         regenerated_fields = {
@@ -1288,6 +1289,7 @@ class ExperimentVersionSpec(VersionSpec):
             "create_version_task_id": str,
             "version_description": str,
             "is_default_version": bool,
+            "cloned_from": lambda: None,
         }
 
     consent_form = Reference(Strategy.REUSE_UNCHANGED)
@@ -1306,6 +1308,7 @@ class ExperimentVersionSpec(VersionSpec):
     def on_copy(self, working, copy, *, name: str | None = None, version_description: str = "", **options):
         copy.name = name if name is not None else f"{copy.name}_copy"
         copy.version_description = version_description
+        copy.cloned_from_id = working.get_working_version_id()
         if copy.pipeline:
             copy.pipeline.name = copy.name
             copy.pipeline.save(update_fields=["name"])

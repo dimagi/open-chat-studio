@@ -148,8 +148,7 @@ class NodeVersionSpec(VersionSpec):
     def on_clone(self, working, clone, *, new_flow_id: str | None = None, **options) -> None:
         clone.params = {**clone.params, **working.resource_params()}
         if new_flow_id:
-            if not clone.node_type.is_server_managed and clone.name == clone.flow_id:
-                clone.params["name"] = new_flow_id
+            clone.rename_for_copy(clone.params, new_flow_id)
             clone.flow_id = new_flow_id
 
     def on_publish(self, working, version, **options) -> None:

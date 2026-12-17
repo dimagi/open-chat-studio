@@ -31,7 +31,7 @@ from apps.pipelines.flow import (
     FlowNodeData,
     FlowWithoutNodes,
 )
-from apps.pipelines.helper import create_pipeline_with_nodes
+from apps.pipelines.helper import create_pipeline_with_nodes, duplicate_pipeline_with_new_ids
 from apps.pipelines.node_type import NodeType, node_types_declaring, server_managed_node_types
 from apps.pipelines.node_writes import content_nodes_from_data, write_content_nodes
 from apps.pipelines.resource_references import split_resource_params
@@ -335,6 +335,36 @@ class Pipeline(BaseTeamModel, VersionsMixin):
         return {edge.wiring for edge in FlowWithoutNodes(**(self.data or {"edges": []})).edges}
 
     @transaction.atomic()
+    def replace_with_copy_of(self, source: "Pipeline") -> None:
+        """Reset this working pipeline to a copy of ``source``, another working pipeline.
+
+        Node ids are regenerated the same way ``create_new_version(is_copy=True)`` does it, so the two
+        pipelines never share a flow_id. Params are taken verbatim and keep pointing at the source's
+        working records. Both rows are locked first, as the builder's saves lock them, so the graph and
+        node rows are read and written as one saved state.
+        """
+        rows = Pipeline.objects.select_for_update().filter(pk__in=[self.pk, source.pk]).order_by("pk")
+        locked = {pipeline.pk: pipeline for pipeline in rows}
+        source = locked[source.pk]
+        self.edit_revision = locked[self.pk].edit_revision
+        source_nodes = list(source.node_set.prefetch_related("collection_indexes", "custom_action_operations"))
+        node_types = {node.flow_id: node.type for node in source_nodes}
+        data, id_mapping = duplicate_pipeline_with_new_ids(source.data, node_types)
+        node_data: dict[str, FlowNode | None] = {}
+        for source_node in source_nodes:
+            flow_node = source_node.to_flow_node()
+            new_id = id_mapping[source_node.flow_id]
+            flow_node.id = flow_node.data.id = new_id
+            source_node.rename_for_copy(flow_node.data.params, new_id)
+            node_data[new_id] = flow_node
+
+        self.data = FlowWithoutNodes(**data).model_dump()
+        self.edit_revision += 1
+        self.save(update_fields=["data", "edit_revision"])
+        self.update_nodes_from_data(node_data)
+        self.clear_node_caches()
+
+    @transaction.atomic()
     def archive(self) -> bool:
         """
         Archive this record only when it is not still being referenced by other records. If this record is the working
@@ -516,6 +546,12 @@ class Node(BaseModel, VersionsMixin, CustomActionOperationMixin):
     @property
     def name(self):
         return self.params.get("name", None)
+
+    def rename_for_copy(self, params: dict, new_flow_id: str) -> None:
+        """Set ``params["name"]`` for a copy of this node with ``new_flow_id``: a name that is still the
+        node's flow id follows the new id."""
+        if not self.node_type.is_server_managed and self.name == self.flow_id:
+            params["name"] = new_flow_id
 
     @property
     def display_name(self) -> str:
