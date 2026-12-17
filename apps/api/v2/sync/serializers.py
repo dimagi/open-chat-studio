@@ -1,6 +1,7 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.api.serializers import FileSerializer
+from apps.api.serializers import ApiUrlField, FileSerializer
 from apps.channels.models import ChannelPlatform
 from apps.chat.models import ChatMessage, ChatMessageMetadataKeys
 from apps.experiments.models import ExperimentSession
@@ -31,6 +32,13 @@ class SessionSerializer(serializers.ModelSerializer):
     chatbot_id = serializers.UUIDField(source="experiment.get_working_version.public_id", read_only=True)
     participant_id = serializers.UUIDField(source="participant.public_id", read_only=True)
     tags = serializers.SerializerMethodField()
+    url = ApiUrlField(
+        openapi_example="https://example.com/api/v2/sessions/123e4567-e89b-12d3-a456-426614174000/",
+        view_name="api:v2:session-detail",
+        lookup_field="external_id",
+        lookup_url_kwarg="id",
+        help_text="The session with its messages.",
+    )
 
     class Meta:
         model = ExperimentSession
@@ -45,6 +53,7 @@ class SessionSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "ended_at",
+            "url",
         ]
         read_only_fields = fields
 
@@ -91,3 +100,16 @@ class MessagePageSerializer(serializers.Serializer):
     cursor = serializers.CharField(allow_null=True, help_text=SessionPageSerializer.cursor_help)
     has_more = serializers.BooleanField(help_text=SessionPageSerializer.has_more_help)
     results = MessageSerializer(many=True)
+
+
+class SessionDetailSerializer(SessionSerializer):
+    messages = serializers.SerializerMethodField()
+
+    class Meta(SessionSerializer.Meta):
+        fields = [*SessionSerializer.Meta.fields, "messages"]
+        read_only_fields = fields
+
+    @extend_schema_field(MessageSerializer(many=True))
+    def get_messages(self, session) -> list:
+        """Read from the messages the view prefetches."""
+        return MessageSerializer(session.chat.synced_messages, many=True, context=self.context).data
