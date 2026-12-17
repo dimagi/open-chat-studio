@@ -5213,6 +5213,12 @@ components:
           readOnly: true
           nullable: true
           description: When the experiment (chat) ended.
+        url:
+          type: string
+          format: uri
+          example: https://example.com/api/v2/sessions/123e4567-e89b-12d3-a456-426614174000/
+          readOnly: true
+          description: The session with its messages.
       required:
       - chatbot_id
       - created_at
@@ -5224,6 +5230,7 @@ components:
       - status
       - tags
       - updated_at
+      - url
     SessionDetail:
       type: object
       properties:
@@ -5268,6 +5275,12 @@ components:
           readOnly: true
           nullable: true
           description: When the experiment (chat) ended.
+        url:
+          type: string
+          format: uri
+          example: https://example.com/api/v2/sessions/123e4567-e89b-12d3-a456-426614174000/
+          readOnly: true
+          description: The session with its messages.
         messages:
           type: array
           items:
@@ -5285,6 +5298,7 @@ components:
       - status
       - tags
       - updated_at
+      - url
     SessionPage:
       type: object
       properties:

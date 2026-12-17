@@ -58,7 +58,26 @@ def test_returns_the_team_s_sessions_in_update_order(team, client):
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "ended_at": None,
+        "url": row["url"],
     }
+
+
+@pytest.mark.django_db()
+@pytest.mark.parametrize(
+    "external_id",
+    [
+        pytest.param(None, id="uuid"),
+        pytest.param("<170.42.abc@mail.example.com>", id="email-message-id"),
+    ],
+)
+def test_url_leads_to_the_session_detail(team, client, external_id):
+    session = _session(team, **({"external_id": external_id} if external_id else {}))
+
+    url = client.get(URL).json()["results"][0]["url"]
+    detail = client.get(url)
+
+    assert detail.status_code == 200, detail.content
+    assert detail.json()["id"] == str(session.external_id)
 
 
 @pytest.mark.django_db()
