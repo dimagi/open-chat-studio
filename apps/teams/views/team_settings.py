@@ -24,6 +24,7 @@ from apps.teams.forms import (
     TeamPublicKeyForm,
 )
 from apps.teams.models import Invitation
+from apps.teams.services import group_permissions_context
 from apps.teams.settings_sections import SettingsSection, is_team_admin
 from apps.teams.utils import DEFAULT_SETTINGS_SECTION, section_url
 from apps.teams.views.integrations_views import get_integration_new_choices, get_integration_rows
@@ -88,6 +89,7 @@ def _members_context(request) -> dict:
         "invitation_form": InvitationForm(team=request.team),
         "members_table_url": reverse("single_team:members_table", args=[request.team.slug]),
         "role_choices": ROLE_CHOICES,
+        **group_permissions_context(),
     }
 
 
