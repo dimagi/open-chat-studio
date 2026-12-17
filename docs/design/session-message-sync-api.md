@@ -242,6 +242,7 @@ GET /api/v2/messages/
 | `platform` | direct |
 | `status`, `state`, `tags` | direct |
 | `created_at`, `updated_at`, `ended_at` | direct |
+| `url` | link to `GET /api/v2/sessions/{id}/` |
 
 ### `GET /api/v2/sessions/{id}/`
 
