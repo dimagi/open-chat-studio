@@ -28,6 +28,8 @@ class RepositoryLookupError(Exception):
 
 # {id: LlmProviderModel} rows fetched by an enclosing `prefetch_llm_provider_models` block.
 _llm_model_prefetch: ContextVar[dict[int, LlmProviderModel] | None] = ContextVar("_llm_model_prefetch", default=None)
+# {id: type} of the providers looked up inside that block.
+_llm_provider_types: ContextVar[dict[int, str] | None] = ContextVar("_llm_provider_types", default=None)
 
 
 @contextmanager
@@ -41,15 +43,33 @@ def prefetch_llm_provider_models(ids: list[int | str]):
     if missing_ids := {model_id for model_id in map(as_int, ids) if model_id is not None} - models.keys():
         models.update(LlmProviderModel.objects.in_bulk(missing_ids))
     token = _llm_model_prefetch.set(models)
+    types_token = _llm_provider_types.set(dict(_llm_provider_types.get() or {}))
     try:
         yield
     finally:
+        _llm_provider_types.reset(types_token)
         _llm_model_prefetch.reset(token)
 
 
 def get_prefetched_llm_provider_model(model_id: int | str) -> LlmProviderModel | None:
     """The LlmProviderModel fetched by an enclosing `prefetch_llm_provider_models` block, or None."""
     return (_llm_model_prefetch.get() or {}).get(as_int(model_id))
+
+
+def get_llm_provider_type(provider_id: int | str) -> str:
+    """The provider's type slug, queried once per provider inside a `prefetch_llm_provider_models` block.
+
+    Raises RepositoryLookupError if the provider does not exist."""
+    key = as_int(provider_id)
+    known = _llm_provider_types.get()
+    if known is not None and key in known:
+        return known[key]
+    provider_type = None if key is None else LlmProvider.objects.filter(id=key).values_list("type", flat=True).first()
+    if key is None or provider_type is None:
+        raise RepositoryLookupError(f"LLM provider with id {provider_id} not found")
+    if known is not None:
+        known[key] = provider_type
+    return provider_type
 
 
 class CollectionFileInfo(NamedTuple):
@@ -125,10 +145,12 @@ class ORMRepository:
             node_id=node_id,
         )
 
-    def get_session_messages(self, history_mode: str, exclude_message_id: int | None = None) -> list[BaseMessage]:
-        """Get session-level chat history as LangChain messages."""
+    def get_session_messages(
+        self, history_mode: str, exclude_message_id: int | None = None, limit: int | None = None
+    ) -> list[BaseMessage]:
+        """Get session-level chat history as LangChain messages, only the newest `limit` of them when given."""
         return self.session.chat.get_langchain_messages_until_marker(
-            history_mode, exclude_message_id=exclude_message_id
+            history_mode, exclude_message_id=exclude_message_id, limit=limit
         )
 
     def save_compression_checkpoint(
@@ -362,8 +384,9 @@ class InMemoryPipelineRepository(ORMRepository):
             node_id=node_id,
         )
 
-    def get_session_messages(self, history_mode, exclude_message_id=None):
-        return list(self.session_messages)
+    def get_session_messages(self, history_mode, exclude_message_id=None, limit=None):
+        messages = list(self.session_messages)
+        return messages if limit is None else messages[max(len(messages) - limit, 0) :]
 
     def save_compression_checkpoint(self, checkpoint_message_id, history_type, compression_marker, history_mode):
         self.compression_checkpoints.append(

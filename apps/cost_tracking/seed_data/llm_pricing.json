@@ -2498,5 +2498,33 @@
         "unit_price": "0.01"
       }
     ]
+  },
+  {
+    "provider_type": "jev",
+    "model_name": "jev-latest",
+    "rules": [
+      {
+        "service_kind": "llm_input",
+        "unit_price": "0.000042"
+      },
+      {
+        "service_kind": "llm_output",
+        "unit_price": "0"
+      }
+    ]
+  },
+  {
+    "provider_type": "google",
+    "model_name": "gemini-decision-1",
+    "rules": [
+      {
+        "service_kind": "llm_input",
+        "unit_price": "0.0001"
+      },
+      {
+        "service_kind": "llm_output",
+        "unit_price": "0"
+      }
+    ]
   }
 ]
