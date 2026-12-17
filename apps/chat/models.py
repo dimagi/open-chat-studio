@@ -259,6 +259,8 @@ class ChatMessage(UpdatedAtOnPartialSaveMixin, BaseModel, TaggedModelMixin, User
             GinIndex(fields=["external_ids"], name="chatmessage_external_ids_idx"),
             # The export API pages every resource by (updated_at, id).
             models.Index(fields=["updated_at", "id"], name="chatmessage_updated_at_id_idx"),
+            # The sync API pages each chat's messages by (updated_at, id).
+            models.Index(fields=["chat", "updated_at", "id"], name="chatmessage_chat_updated_idx"),
             models.Index(
                 fields=["moderation_status", "created_at"],
                 name="chatmessage_mod_created_idx",

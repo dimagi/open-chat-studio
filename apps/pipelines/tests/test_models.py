@@ -434,6 +434,16 @@ class TestLayoutOnlyData:
             assert edge["source"] in copied_flow_ids
             assert edge["target"] in copied_flow_ids
 
+    def test_copy_takes_its_edges_from_the_stored_row(self):
+        pipeline = create_pipeline_model([start_node(), render_template_node(), end_node()])
+        stale = Pipeline.objects.get(pk=pipeline.pk)
+        assert stale.data["edges"]
+        Pipeline.objects.filter(pk=pipeline.pk).update(data={"edges": []})
+
+        copy = stale.create_new_version(is_copy=True)
+
+        assert copy.data["edges"] == []
+
     def test_copy_of_old_format_pipeline_is_layout_only(self):
         """Copying a not-yet-migrated pipeline (data still embeds blobs) must still yield
         layout-only data — a residual blob would keep the old ids, which no longer match

@@ -50,6 +50,8 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("o3-mini", 200000, deprecated=True, replacement="gpt-5.6-terra", parameters=OpenAIReasoningParameters),
         # Token limits are the total context window Microsoft publishes for the deployment, not the
         # separate input-only figure it also lists.
+        # gpt-6.3-astra is the exception: it uses the 922,000-token input maximum, as its openai entry does.
+        Model("gpt-6.3-astra", 922000, parameters=GPT6Parameters),
         Model("gpt-6.2-astra", 1050000, parameters=GPT6Parameters),
         Model("gpt-6.2-sol", 1050000, parameters=GPT6Parameters),
         Model("gpt-6.1-terra", 1050000, parameters=GPT6SolParameters),
@@ -108,6 +110,8 @@ DEFAULT_LLM_PROVIDER_MODELS = {
         Model("gpt-5.6-terra", 1050000, parameters=GPT52Parameters),
         Model("gpt-5.6-sol", 1050000, parameters=GPT52Parameters),
         Model("gpt-5.6-luna", 1050000, parameters=GPT52Parameters),
+        # OpenAI publishes a 1,050,000-token context window for gpt-6.3-astra but caps input at 922,000.
+        Model("gpt-6.3-astra", 922000, parameters=GPT6Parameters),
         Model("gpt-6.2-astra", 1050000, parameters=GPT6Parameters),
         Model("gpt-6.2-sol", 1050000, parameters=GPT6Parameters),
         Model("gpt-6.1-terra", 1050000, parameters=GPT6SolParameters),
@@ -162,7 +166,7 @@ DEFAULT_LLM_PROVIDER_MODELS = {
     ],
     "google": [
         Model("gemini-4-carbon", 1048576),
-        Model("gemini-4-argon", 1048576),
+        Model("gemini-4-argon", 1048576, deprecated=True, replacement="gemini-4-carbon"),
         Model("gemini-4-hydrogen", 1048576),
         Model("gemini-4-neon", 1048576),
         Model("gemini-3.8-flash", 1048576, is_default=True, is_translation_default=True),

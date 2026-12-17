@@ -1,19 +1,18 @@
 from datetime import datetime
 
-from django.db import connection
 from django.db.models import QuerySet
+from django.db.models.expressions import RawSQL
 
 from apps.chat.models import ChatMessage
 
 
-def message_page_ids(
-    sessions: QuerySet, after: tuple[datetime, int] | None, settled_before: datetime, limit: int
-) -> tuple[list[int], bool]:
-    """Ids of the first ``limit`` messages after ``after`` in ``(updated_at, id)`` order across the chats of
-    ``sessions``, and whether more follow.
+def message_page(
+    sessions: QuerySet, after: tuple[datetime, int] | None, settled_before: datetime, size: int
+) -> QuerySet:
+    """The first ``size`` messages after ``after`` in ``(updated_at, id)`` order across the chats of ``sessions``.
 
-    The page is built chat by chat, taking at most ``limit + 1`` rows from each, so the cost depends on the
-    team's chats and not on the size of the message table.
+    The page is built chat by chat. ``chatmessage_chat_updated_idx`` lets each chat seek to the cursor and read at
+    most ``size`` rows, so the cost depends on the team's chats and not on how many messages they hold.
     """
     chats_sql, chats_params = sessions.order_by().values("chat_id").query.sql_with_params()
     after_sql, after_params = "", []
@@ -30,7 +29,5 @@ def message_page_ids(
         ORDER BY head.updated_at, head.id
         LIMIT %s
     """
-    with connection.cursor() as cursor:
-        cursor.execute(sql, [*chats_params, settled_before, *after_params, limit + 1, limit + 1])
-        ids = [row[0] for row in cursor.fetchall()]
-    return ids[:limit], len(ids) > limit
+    params = [*chats_params, settled_before, *after_params, size, size]
+    return ChatMessage.objects.filter(id__in=RawSQL(sql, params)).order_by("updated_at", "id")
