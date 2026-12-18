@@ -81,11 +81,39 @@ class ObfuscatingMixin:
     def obfusticate_field(self, field, initial_value):
         return obfuscate_value(initial_value)
 
+    # URL fields that don't receive the stored secrets and so may change without re-entering them.
+    url_fields_exempt_from_secret_check: tuple[str, ...] = ()
+
+    def _changed_url_fields(self, cleaned_data) -> list[str]:
+        changed = []
+        for name, form_field in self.fields.items():
+            if not isinstance(form_field, forms.URLField) or name in self.url_fields_exempt_from_secret_check:
+                continue
+            if name not in cleaned_data:
+                continue
+            # Older rows may lack the key, or store None instead of "": fall back to the field default.
+            old = self.initial_raw.get(name)
+            if old is None:
+                old = form_field.initial
+            if (cleaned_data[name] or "") != (old or ""):
+                changed.append(name)
+        return changed
+
+    def _check_secrets_reentered_on_url_change(self, cleaned_data):
+        """Stored secrets are sent to the configured endpoints, so they can't be reused with a different URL."""
+        if not self.initial_raw or not self._changed_url_fields(cleaned_data):
+            return
+        for field in self.obfuscate_fields:
+            if self.initial_raw.get(field) and cleaned_data.get(field) == self.initial.get(field):
+                self.add_error(field, _("Re-enter this secret when changing an endpoint URL."))
+
     def clean(self):
         cleaned_data = super().clean()
 
         if not self.initial:
             return cleaned_data
+
+        self._check_secrets_reentered_on_url_change(cleaned_data)
 
         for field in self.obfuscate_fields:
             initial_masked = self.initial.get(field)
@@ -641,17 +669,7 @@ class OAuthAuthorizationCodeConfigForm(ObfuscatingMixin, ProviderTypeConfigForm)
             raise forms.ValidationError(_("Reserved OAuth parameters cannot be overridden: %(keys)s.") % {"keys": keys})
         return params
 
-    def _check_secret_reentered_on_url_change(self):
-        """The stored secret is sent to ``token_url``, so it can't be reused with a different endpoint."""
-        if not self.initial_raw or self.cleaned_data.get("client_secret") != self.initial.get("client_secret"):
-            return
-        if any(self.cleaned_data.get(name) != self.initial_raw.get(name) for name in ("authorize_url", "token_url")):
-            self.add_error(
-                "client_secret", _("Re-enter the client secret when changing the authorization or token URL.")
-            )
-
     def clean(self):
-        self._check_secret_reentered_on_url_change()
         cleaned = super().clean()
         if cleaned.get("provider_preset") == "google" and not cleaned.get("authorization_params"):
             cleaned["authorization_params"] = {"access_type": "offline", "prompt": "consent"}
