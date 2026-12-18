@@ -767,6 +767,89 @@ def test_skip_item(client, team_with_users, queue):
 
 
 @pytest.mark.django_db()
+@pytest.mark.parametrize("second_action", [pytest.param("skip", id="skip"), pytest.param("submit", id="submit")])
+def test_skipped_item_not_shown_again_before_other_items(client, team_with_users, queue, second_action):
+    item1, item2, item3 = AnnotationItemFactory.create_batch(3, queue=queue, team=team_with_users)
+    url = reverse("human_annotations:annotate_queue", args=[team_with_users.slug, queue.pk])
+    assert client.get(url, {"skip": item1.pk}).context["item"].pk == item2.pk
+
+    if second_action == "skip":
+        response = client.get(url, {"skip": item2.pk})
+    else:
+        submit_url = reverse("human_annotations:submit_annotation", args=[team_with_users.slug, queue.pk, item2.pk])
+        response = client.post(submit_url, {"quality_score": 4, "notes": "Fine"}, follow=True)
+        assert Annotation.objects.filter(item=item2).exists()
+
+    assert response.context["item"].pk == item3.pk
+
+
+@pytest.mark.django_db()
+def test_skipped_items_shown_again_once_only_skipped_items_remain(client, team_with_users, queue):
+    item1, item2 = AnnotationItemFactory.create_batch(2, queue=queue, team=team_with_users)
+    url = reverse("human_annotations:annotate_queue", args=[team_with_users.slug, queue.pk])
+    client.get(url, {"skip": item1.pk})
+
+    response = client.get(url, {"skip": item2.pk})
+
+    assert response.context["item"].pk == item1.pk
+    # The skip list starts again, so skipping item1 now moves on to item2
+    assert client.get(url, {"skip": item1.pk}).context["item"].pk == item2.pk
+
+
+@pytest.mark.django_db()
+def test_skipping_only_remaining_item_shows_it_again(client, team_with_users, queue):
+    item = AnnotationItemFactory.create(queue=queue, team=team_with_users)
+    url = reverse("human_annotations:annotate_queue", args=[team_with_users.slug, queue.pk])
+
+    response = client.get(url, {"skip": item.pk})
+
+    assert response.status_code == 200
+    assert response.context["item"].pk == item.pk
+
+
+@pytest.mark.django_db()
+def test_skipped_items_are_tracked_per_queue(client, team_with_users, queue, user):
+    other_queue = AnnotationQueueFactory.create(team=team_with_users, created_by=user)
+    item1, _item2 = AnnotationItemFactory.create_batch(2, queue=queue, team=team_with_users)
+    other_item1, _other_item2 = AnnotationItemFactory.create_batch(2, queue=other_queue, team=team_with_users)
+    client.get(reverse("human_annotations:annotate_queue", args=[team_with_users.slug, queue.pk]), {"skip": item1.pk})
+
+    response = client.get(reverse("human_annotations:annotate_queue", args=[team_with_users.slug, other_queue.pk]))
+
+    assert response.context["item"].pk == other_item1.pk
+
+
+@pytest.mark.django_db()
+def test_invalid_skip_value_is_ignored(client, team_with_users, queue):
+    item = AnnotationItemFactory.create(queue=queue, team=team_with_users)
+    url = reverse("human_annotations:annotate_queue", args=[team_with_users.slug, queue.pk])
+
+    response = client.get(url, {"skip": "not-a-number"})
+
+    assert response.status_code == 200
+    assert response.context["item"].pk == item.pk
+
+
+@pytest.mark.django_db()
+def test_opening_queue_page_forgets_skipped_items(client, team_with_users, queue):
+    # Set up two items in one queue. item1 is created first, so it is normally shown first
+    item1, item2 = AnnotationItemFactory.create_batch(2, queue=queue, team=team_with_users)
+    queue_args = [team_with_users.slug, queue.pk]
+    url = reverse("human_annotations:annotate_queue", args=queue_args)
+
+    # Skip item1, so item2 is shown. `client` keeps its session between requests, like a browser
+    assert client.get(url, {"skip": item1.pk}).context["item"].pk == item2.pk
+
+    # Go back to the queue page, which has both the "Start Annotating" and "Annotate" buttons
+    client.get(reverse("human_annotations:queue_detail", args=queue_args))
+
+    # Start annotating again. The skip has been forgotten, so item1 is shown.
+    # `context` holds the values given to the template
+    response = client.get(url)
+    assert response.context["item"].pk == item1.pk
+
+
+@pytest.mark.django_db()
 def test_annotate_item_specific(client, team_with_users, queue):
     item = AnnotationItemFactory.create(queue=queue, team=team_with_users)
     url = reverse(
