@@ -835,6 +835,18 @@
       "reasoning": true
     }
   },
+  "google/gemini-4-helium-eap": {
+    "first_seen": "2026-12-19",
+    "verdict": "rejected",
+    "reason": "Early-access alias absent from Google's model list; OCS registers the stable gemini-helium.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "minimal",
+        "xhigh"
+      ]
+    }
+  },
   "google/gemini-exp-1114": {
     "first_seen": "2026-09-17",
     "verdict": "rejected",
@@ -1036,6 +1048,18 @@
     "params": {
       "reasoning": true,
       "effort_levels": [
+        "xhigh"
+      ]
+    }
+  },
+  "google_vertex_ai/gemini-helium": {
+    "first_seen": "2026-12-19",
+    "verdict": "rejected",
+    "reason": "Not listed in Vertex AI's model list or model versions page as of 2026-12-19.",
+    "params": {
+      "reasoning": true,
+      "effort_levels": [
+        "minimal",
         "xhigh"
       ]
     }

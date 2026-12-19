@@ -2498,5 +2498,23 @@
         "unit_price": "0.01"
       }
     ]
+  },
+  {
+    "provider_type": "google",
+    "model_name": "gemini-helium",
+    "rules": [
+      {
+        "service_kind": "llm_input",
+        "unit_price": "0.0015"
+      },
+      {
+        "service_kind": "llm_output",
+        "unit_price": "0.0075"
+      },
+      {
+        "service_kind": "llm_cached_input",
+        "unit_price": "0.000075"
+      }
+    ]
   }
 ]
