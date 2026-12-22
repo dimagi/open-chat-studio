@@ -82,7 +82,10 @@ class TestConfigForm:
         [
             pytest.param({}, False, id="unchanged"),
             pytest.param({"openai_api_key": "sk-new"}, True, id="api_key"),
-            pytest.param({"openai_api_base": "https://example.com/v1"}, True, id="base_url"),
+            # Changing the URL requires re-entering the key, even if it's the same one.
+            pytest.param(
+                {"openai_api_base": "https://example.com/v1", "openai_api_key": "sk-old"}, True, id="base_url"
+            ),
             pytest.param({"openai_organization": "org-2"}, True, id="organization"),
         ],
     )
