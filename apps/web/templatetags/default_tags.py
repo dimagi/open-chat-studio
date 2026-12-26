@@ -1,8 +1,15 @@
+from uuid import uuid4
+
 from django import template
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
 register = template.Library()
+
+
+@register.simple_tag
+def unique_id(prefix):
+    return f"{prefix}-{uuid4().hex}"
 
 
 @register.simple_tag

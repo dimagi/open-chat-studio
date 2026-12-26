@@ -1,6 +1,7 @@
 """Rendering of the `templates/cotton/ui/` components."""
 
 import pytest
+from bs4 import BeautifulSoup
 from django import forms
 from django.conf import settings
 from django.forms.utils import ErrorList
@@ -436,10 +437,11 @@ def test_tabs(source, expected):
             'hx-trigger="change">Panel</c-ui.tab>',
             {"count": 12},
             [
-                '<label role="tab" class="tab" hx-get="/panel" hx-trigger="change">',
+                '<label role="tab" class="tab" hx-get="/panel" hx-trigger="change" data-radio-tab',
                 '<input type="radio" name="g" class="sr-only" checked />',
                 'Sessions<span class="text-base-content/50 ml-1">12</span> </label>',
-                '<div role="tabpanel" class="tab-content pt-3">Panel</div>',
+                '<div role="tabpanel" class="tab-content pt-3"',
+                ">Panel</div>",
             ],
             ["tab-active", "aria-selected"],
             id="radio-tab-with-panel",
@@ -448,7 +450,7 @@ def test_tabs(source, expected):
             '<c-ui.tab name="g" label="Versions"> </c-ui.tab>',
             {},
             ['<input type="radio" name="g" class="sr-only" />'],
-            ["checked", "tab-content"],
+            ["checked", "tab-content", "aria-controls"],
             id="radio-tab-blank-slot-has-no-panel",
         ),
     ],
@@ -459,6 +461,25 @@ def test_tab(source, context, expected, unexpected):
         assert fragment in html
     for fragment in unexpected:
         assert fragment not in html
+
+
+def test_radio_tabs_link_each_panel_to_its_tab():
+    html = render(
+        '<c-ui.tabs><c-ui.tab name="g" label="One" active>First</c-ui.tab>'
+        '<c-ui.tab name="g" label="Two">Second</c-ui.tab>'
+        '<c-ui.tab name="g" label="Three" id="custom">Third</c-ui.tab></c-ui.tabs>'
+    )
+    soup = BeautifulSoup(html, "html.parser")
+    tabs = soup.select('[role="tab"]')
+    panels = soup.select('[role="tabpanel"]')
+    # A static aria-selected would keep the first daisyUI panel visible without JavaScript.
+    assert not soup.select("[aria-selected]")
+    assert [tab.input.has_attr("checked") for tab in tabs] == [True, False, False]
+    assert tabs[-1]["id"] == "custom"
+    assert len({element["id"] for element in tabs + panels}) == 6
+    for tab, panel in zip(tabs, panels, strict=True):
+        assert tab["aria-controls"] == panel["id"]
+        assert panel["aria-labelledby"] == tab["id"]
 
 
 @pytest.mark.parametrize(
