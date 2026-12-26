@@ -27,7 +27,13 @@ Anything else (hx-*, x-*, @click, id) is passed through to the tab element.
 <c-vars label="" count="" active="" name="" href="" panel_class="" />
 {% with classes=active|yesno:"tab tab-active,tab" %}
   {% if name %}
-    <label role="tab" {{ attrs|with_classes:"tab" }}>
+    {% if slot.strip %}
+      {% unique_id "tab" as generated_id %}
+      {% firstof attrs.id generated_id as tab_id %}
+    {% endif %}
+    <label role="tab" data-radio-tab
+           {% if slot.strip %}id="{{ tab_id }}" aria-controls="{{ tab_id }}-panel"
+             {{ attrs|without_attrs:"id aria-controls"|with_classes:"tab" }}{% else %}{{ attrs|with_classes:"tab" }}{% endif %}>
       <input type="radio" name="{{ name }}" class="sr-only" {% if active %}checked{% endif %} />
       {{ label }}{% if count != "" %}<span class="text-base-content/50 ml-1">{{ count }}</span>{% endif %}
     </label>
@@ -41,6 +47,7 @@ Anything else (hx-*, x-*, @click, id) is passed through to the tab element.
     </button>
   {% endif %}
   {% if slot.strip %}
-    <div role="tabpanel" class="tab-content{% if panel_class %} {{ panel_class }}{% endif %}">{{ slot }}</div>
+    <div role="tabpanel" class="tab-content{% if panel_class %} {{ panel_class }}{% endif %}"
+         {% if name %}id="{{ tab_id }}-panel" aria-labelledby="{{ tab_id }}"{% endif %}>{{ slot }}</div>
   {% endif %}
 {% endwith %}

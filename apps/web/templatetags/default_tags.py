@@ -1,8 +1,15 @@
+from uuid import uuid4
+
 from django import template
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
 register = template.Library()
+
+
+@register.simple_tag
+def unique_id(prefix):
+    return f"{prefix}-{uuid4().hex}"
 
 
 @register.simple_tag
@@ -33,6 +40,13 @@ def get_attr(obj, field_name):
     if field_name.startswith("_"):
         raise ValueError(f"{field_name} not allowed")
     return getattr(obj, field_name, None)
+
+
+@register.filter
+def without_attrs(attrs, names):
+    """Omit attributes owned by the component without mutating the caller's attributes."""
+    excluded = set(names.split())
+    return {key: value for key, value in attrs.attrs_dict().items() if key.lower() not in excluded}
 
 
 @register.filter
