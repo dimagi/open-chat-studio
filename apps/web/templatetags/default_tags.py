@@ -43,6 +43,13 @@ def get_attr(obj, field_name):
 
 
 @register.filter
+def without_attrs(attrs, names):
+    """Omit attributes owned by the component without mutating the caller's attributes."""
+    excluded = set(names.split())
+    return {key: value for key, value in attrs.attrs_dict().items() if key.lower() not in excluded}
+
+
+@register.filter
 def with_classes(attrs, classes):
     """Render a cotton component's pass-through attributes with `classes` prepended to any `class` the caller gave.
 

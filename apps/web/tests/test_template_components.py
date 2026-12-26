@@ -437,7 +437,8 @@ def test_tabs(source, expected):
             'hx-trigger="change">Panel</c-ui.tab>',
             {"count": 12},
             [
-                '<label role="tab" class="tab" hx-get="/panel" hx-trigger="change" data-radio-tab',
+                '<label role="tab" data-radio-tab',
+                'class="tab" hx-get="/panel" hx-trigger="change">',
                 '<input type="radio" name="g" class="sr-only" checked />',
                 'Sessions<span class="text-base-content/50 ml-1">12</span> </label>',
                 '<div role="tabpanel" class="tab-content pt-3"',
@@ -461,6 +462,19 @@ def test_tab(source, context, expected, unexpected):
         assert fragment in html
     for fragment in unexpected:
         assert fragment not in html
+
+
+def test_radio_tab_owns_its_panel_reference():
+    html = render('<c-ui.tab name="g" label="One" id="custom" aria-controls="wrong">Panel</c-ui.tab>')
+    assert html.count("aria-controls=") == 1
+    assert html.count('id="custom"') == 1
+    assert 'id="custom" aria-controls="custom-panel"' in html
+    assert 'id="custom-panel" aria-labelledby="custom"' in html
+
+
+def test_radio_tab_without_panel_keeps_external_reference():
+    html = render('<c-ui.tab name="g" label="One" id="custom" aria-controls="external" />')
+    assert 'id="custom" aria-controls="external"' in html
 
 
 def test_radio_tabs_link_each_panel_to_its_tab():
