@@ -594,7 +594,7 @@ export class OcsChat {
     this.autoConsentAttempted = undefined;
 
     if (this.isSessionBound()) {
-      this.addErrorMessage(this.translationManager.get('status.sessionError', 'This chat session is no longer available.'));
+      this.addErrorMessage(this.translationManager.get('status.sessionError') ?? 'This chat session is no longer available.');
       return;
     }
 
@@ -602,7 +602,7 @@ export class OcsChat {
     this.activeSessionId = undefined;
     this.applySessionToken(undefined);
     this.clearSessionStorage();
-    this.addErrorMessage(this.translationManager.get('status.sessionExpired', 'Your chat session expired. Starting a new chat — please resend your message.'));
+    this.addErrorMessage(this.translationManager.get('status.sessionExpired') ?? 'Your chat session expired. Starting a new chat — please resend your message.');
   }
 
   /**
@@ -689,7 +689,7 @@ export class OcsChat {
       this.applySessionToken(undefined);
       this.clearSessionStorage();
     }
-    const notice = error.detail || this.translationManager.get('status.participantBlocked', 'You can no longer send messages to this chatbot.');
+    const notice = error.detail || (this.translationManager.get('status.participantBlocked') ?? 'You can no longer send messages to this chatbot.');
     // The wording comes from the server, so it is not rendered as markdown.
     this.addNotice(notice, { persist: false, plainText: true });
   }

@@ -1121,6 +1121,21 @@ describe('ocs-chat session tokens', () => {
     expect(systemMessage).toBeDefined();
   });
 
+  it.each([
+    ['unbound', '', 'Tu sesión de chat ha expirado. Se iniciará un nuevo chat: vuelve a enviar tu mensaje.'],
+    ['bound', 'session-id="host-session"', 'Esta sesión de chat ya no está disponible.'],
+  ])('shows the rejected-session notice in the widget language when %s', async (_name, attrs, expected) => {
+    const page = await newSpecPage({
+      components: [OcsChat],
+      html: `<open-chat-studio-widget chatbot-id="test-bot" language="es" visible="false" ${attrs}></open-chat-studio-widget>`,
+    });
+    await page.waitForChanges();
+
+    page.rootInstance['handleSessionAccessError']();
+
+    expect(page.rootInstance.messages.at(-1).content).toContain(expected);
+  });
+
   it('dispatches ocs:session:started when a new session is created', async () => {
     // beforeEach configures mockStartSession to return session_id: 'test-session-id'
     const page = await newSpecPage({

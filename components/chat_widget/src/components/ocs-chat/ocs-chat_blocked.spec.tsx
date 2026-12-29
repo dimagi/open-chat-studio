@@ -28,8 +28,8 @@ describe('ocs-chat blocked participant', () => {
     return page;
   }
 
-  async function widgetAfterRefusedStart(refusal: Error): Promise<SpecPage> {
-    const page = await mountWidget();
+  async function widgetAfterRefusedStart(refusal: Error, attrs = ''): Promise<SpecPage> {
+    const page = await mountWidget(attrs);
     startSession = jest.fn().mockRejectedValue(refusal);
     stubChatService(page, { startSession });
     await send(page, 'hello');
@@ -168,9 +168,9 @@ describe('ocs-chat blocked participant', () => {
   });
 
   it('shows the translated blocked notice when the refusal carries no detail', async () => {
-    const page = await widgetAfterRefusedStart(new ParticipantBlockedError());
+    const page = await widgetAfterRefusedStart(new ParticipantBlockedError(), 'language="es"');
 
-    expect(page.rootInstance.messages.at(-1).content).toBe('You can no longer send messages to this chatbot.');
+    expect(page.rootInstance.messages.at(-1).content).toBe('Ya no puedes enviar mensajes a este chatbot.');
   });
 
   it('renders the blocked notice as plain text', async () => {
